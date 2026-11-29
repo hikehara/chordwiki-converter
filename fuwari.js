@@ -875,12 +875,17 @@
         after = 'bars';
       }
     };
+    // 各行から見て「次に来るコードのある行」の k0（その行自身にコードがあれば、その行の k0）
+    const nextK0 = new Array(sheet.lines.length).fill(null);
+    for (let i = sheet.lines.length - 1, nk = null; i >= 0; i--) { if (lineK0.has(i)) nk = lineK0.get(i); nextK0[i] = nk; }
     out.push('');
     let pendingBlank = false;
     sheet.lines.forEach((ln, li) => {
       const k0 = lineK0.get(li);
+      // 補った区間は、次の行の前（見出しがあれば見出しの前）に出す。FW.sheetBlocks と同じ並びにする
+      // （見出し行・空行は k0 を持たないので、次に来るコードのある行を先読みする）
+      if (nextK0[li] != null && (ln.kind === 'section' || ln.kind === 'blank' || k0 != null)) emitGaps(nextK0[li]);
       if (ln.kind === 'blank') { pendingBlank = true; return; }
-      if (k0 != null) emitGaps(k0);
       if (ln.kind === 'chords' && k0 != null) { if (!group) group = new Set(); group.add(li); pendingBlank = false; return; }
       flush();
       if (pendingBlank || after === 'bars') blank();
