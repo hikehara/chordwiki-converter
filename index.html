@@ -85,11 +85,14 @@ audio{width:100%}
 .lyr ruby{ruby-position:over}
 .lyr rt{font:700 11px/1.2 var(--mono);color:var(--accent);letter-spacing:0}
 .lb .cell{min-height:40px}
+.ver{margin:2px 0 0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.diag{font-size:13px;color:var(--muted);margin:0;max-width:70ch}
+.diag b{color:var(--warn)}
 </style>
 </head>
 <body>
 <main>
-<header><h1>ChordWiki 変換ツール</h1></header>
+<header><h1>ChordWiki 変換ツール</h1><p class="ver" id="ver">版 6（2026-11-29）</p></header>
 <nav class="tabs" role="tablist" aria-label="機能">
 <button type="button" role="tab" id="tab1" aria-controls="p1" aria-selected="true">譜面を変換</button>
 <button type="button" role="tab" id="tab2" aria-controls="p2" aria-selected="false" tabindex="-1">音源から譜割り</button>
@@ -125,6 +128,7 @@ audio{width:100%}
 <div class="f"><label for="fgr">コードの変わり目</label><select id="fgr"><option value="half">2拍単位にそろえる</option><option value="beat">1拍単位も残す</option></select></div>
 <div class="f"><label for="fpl">1行の小節数</label><select id="fpl"><option value="4">4</option><option value="2">2</option><option value="8">8</option></select></div>
 <div class="f"><label for="fbpm">テンポ（BPM）</label><input type="text" id="fbpm" inputmode="decimal" placeholder="自動"></div>
+<div class="f"><label for="fhd">8小節ごとの見出し</label><select id="fhd"><option value="none">なし</option><option value="bar">小節番号</option><option value="time">時刻と小節番号</option></select></div>
 </div>
 <div class="bar"><button type="button" id="fgo">譜割りする</button><progress id="fpg" max="1" value="0" hidden></progress><span class="st" id="fst" role="status"></span></div>
 <div class="f" id="fprev" hidden>
@@ -137,6 +141,7 @@ audio{width:100%}
 <ul>
 <li>テキストのコード名はそのまま使い、置く位置（何小節目の何拍目か）だけを音源から決めます。</li>
 <li>変わり目は標準で 2 拍単位（1 拍目か 3 拍目）にそろえます。8 分音符ぶん前に食うコードは、次の拍に寄せて書きます。</li>
+<li>出力は ChordWiki に貼れる譜面だけです。テンポや「要確認」の小節は出力には書かず、この画面の確認欄に表示します。</li>
 <li>「要確認」の小節は、音とコードの一致が弱いところです。添えた候補（例：F→Am7？）は音から見た推定なので、耳で確かめて直してください。</li>
 <li>小節の数が倍や半分に見えるときは、テンポ欄に数字を入れてやり直してください。</li>
 <li>歌詞は出力しません（コード表に歌詞があっても、コードだけを使います）。</li>
@@ -156,7 +161,7 @@ audio{width:100%}
 <div class="meta">
 <div class="f"><label for="sbp">拍子</label><select id="sbp"><option value="4">4/4</option><option value="3">3/4</option></select></div>
 <div class="f"><label for="sgr">コードの変わり目</label><select id="sgr"><option value="half">2拍単位にそろえる</option><option value="beat">1拍単位も残す</option></select></div>
-<div class="f"><label for="sgd">各行の小節表</label><select id="sgd"><option value="on">歌詞行の上に付ける</option><option value="off">付けない</option></select></div>
+<div class="f"><label for="sgd">歌詞行の小節線</label><select id="sgd"><option value="none">入れない</option><option value="inline">小節の頭に | を入れる</option></select></div>
 <div class="f"><label for="sbpm">テンポ（BPM）</label><input type="text" id="sbpm" inputmode="decimal" placeholder="自動"></div>
 </div>
 <div class="bar"><button type="button" id="sgo">ChordWiki に出力</button><progress id="spg2" max="1" value="0" hidden></progress><span class="st" id="sst2" role="status"></span></div>
@@ -170,7 +175,9 @@ audio{width:100%}
 <ul>
 <li>読み取りは、初回だけ約13MBの部品を読み込みます（2回目からはオフラインでも動きます）。</li>
 <li>コードは、歌詞の文字の上にある位置から差し込みます。読み違いや位置のずれは、出力する前に上の欄で直してください。スクロールして撮った複数枚の重なりは、自動で1回分にまとめます。</li>
-<li>音源を加えると、各歌詞行の上にその行の小節（例：{comment:0:16　| C G | Am F |}）を書きます。譜面にないイントロ・間奏・アウトロは音から推定して小節で差し込み、「×2」は展開します。</li>
+<li>出力は ChordWiki に貼れる譜面だけです（曲名・歌詞とコード）。時刻・小節番号・テンポ・「要確認」の一覧は出力には書かず、この画面の確認欄に表示します。</li>
+<li>音源を加えると、コードだけの行（イントロなど）を小節に割って書き（例：| [C] | [G] | [Am] [F] |）、譜面にないイントロ・間奏・アウトロを音から推定して差し込みます。「×2」は展開します。歌詞行のコードは譜面のままです。</li>
+<li>譜面でない画面（設定画面など）のスクショが混ざっていても、曲名を拾うだけで本文には使いません。</li>
 <li>カポ付きの形で書かれた譜面は、実際の音とのずれ（半音いくつ）を自動で見つけます。コード名は譜面のまま出力します。</li>
 <li>読めなかったコード [?] は、音源があれば音から推定して埋めます。</li>
 </ul>
@@ -363,7 +370,7 @@ function makePlayer(prevId,audioId,gridId){
       const an=await A.get(bpmOf('fbpm'),parsed.bpmHint,pg,status);
       status('コードを小節に割り付けています…');await new Promise(r=>setTimeout(r,0));
       const res=FW.align(an,parsed,{beatsPerBar:+q('fbp').value,grid:q('fgr').value});
-      q('fout').value=FW.toChordWiki(res,parsed,{perLine:per});
+      q('fout').value=FW.toChordWiki(res,parsed,{perLine:per,headings:q('fhd').value});
       P.draw(res,per);
       const weak=res.bars.filter(b=>b.weak).length;
       status(`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(weak?`・要確認 ${weak} 小節`:''));
@@ -446,7 +453,7 @@ function makePlayer(prevId,audioId,gridId){
         else if(/load|initializ/i.test(m.status||'')){pg.removeAttribute('value');status('読み取りの準備をしています（初回は約13MBを読み込みます）…');}
       };
       const w=await getWorker();
-      const pages=[];
+      const pages=[];window.__cwRetry=[];
       for(cur=0;cur<imgs.length;cur++){
         status(`読み取っています… ${cur+1}/${imgs.length} 枚`);
         const pi=await prepImage(imgs[cur]);
@@ -454,14 +461,15 @@ function makePlayer(prevId,audioId,gridId){
         const page=flatten(r.data);page.W=pi.W;page.H=pi.H;
         const inkOf=l=>SH.lineInk(pi.gray,pi.W,pi.H,l);
         // 日本語の中に英字が混ざる・確からしさが低い・ボタンが重なった歌詞行は、日本語のみ・1 行で読み直す
+        for(const l of page.lines)l.dark=SH.lineDark(pi.gray,pi.W,pi.H,l);
         const targets=SH.retryTargets(page,inkOf);
         if(targets.length){
           status(`読み直しています… ${cur+1}/${imgs.length} 枚（${targets.length} 行）`);
           const w2=await getWorker2();
-          for(const t of targets){const cp=crop(pi.cv,t.rect);const rr=await w2.recognize(cp.c,{},{blocks:true});const before=page.lines[t.index].text;const ok=SH.applyRetry(page.lines[t.index],rr.data,{x0:cp.x0,y0:cp.y0});(window.__cwRetry=window.__cwRetry||[]).push({page:cur,before,after:rr.data.text,conf:rr.data.confidence,ok});}
+          for(const t of targets){const cp=crop(pi.cv,t.rect);const rr=await w2.recognize(cp.c,{},{blocks:true});const before=page.lines[t.index].text;const ok=SH.applyRetry(page.lines[t.index],rr.data,{x0:cp.x0,y0:cp.y0});window.__cwRetry.push({page:cur,before,after:rr.data.text,conf:rr.data.confidence,ok});}
         }
-        // 画像から測った文字のまとまり（コードの位置合わせに使う）
-        for(const l of page.lines)l.ink=inkOf(l);
+        // 画像から測った情報を添える（文字のまとまり＝コードの位置合わせ用、暗い地の行＝ヘッダーなどの除外用）
+        SH.annotate(page,pi.gray);
         pages.push(page);
       }
       const out=SH.fromOcr(pages);
@@ -469,7 +477,8 @@ function makePlayer(prevId,audioId,gridId){
       q('ssheet').value=out.text;
       const lyr=out.items.filter(i=>i.kind==='lyric'&&/[\u3040-\u9fffA-Za-z]/.test(i.text.replace(/\[[^\]]*\]/g,''))).length;
       const nch=(out.text.match(/\[[^\]]+\]/g)||[]).length,unk=(out.text.match(/\[\?\]/g)||[]).length;
-      status(`読み取りました：歌詞 ${lyr} 行・コード ${nch} 個`+(unk?`（読めなかったコード ${unk} 個は [?]）`:'')+'。読み違いは下の欄で直せます');
+      const unread=out.items.filter(i=>i.unread).length;
+      status(`読み取りました：歌詞 ${lyr} 行・コード ${nch} 個`+(unk?`（読めなかったコード ${unk} 個は [?]）`:'')+(unread?`・歌詞が読めなかった行 ${unread}（… と表示）`:'')+'。読み違いは下の欄で直せます');
       q('ssheet').scrollTop=0;
     }catch(err){console.error(err);status('読み取れませんでした：'+(err&&err.message||err));}
     finally{btn.disabled=false;pg.hidden=true;onLog=()=>{};}
@@ -487,7 +496,7 @@ function makePlayer(prevId,audioId,gridId){
       const names=sheet.blocks.flatMap(b=>b.chords.map(c=>c.name));
       const sh=FW.detectShift(an,names,sheet.meta.capo);
       const res=FW.align(an,sheet,{beatsPerBar:+q('sbp').value,grid:q('sgr').value,gaps:sheet.gaps,shift:sh.shift});
-      q('sout').value=FW.toChordWikiSheet(res,sheet,{perLine:4,barGuide:q('sgd').value==='on'});
+      q('sout').value=FW.toChordWikiSheet(res,sheet,{perLine:4,bars:q('sgd').value});
       P.drawSheet(res,FW.sheetBlocks(res,sheet).blocks,4);
       const weak=res.bars.filter(b=>b.weak).length,est=res.bars.filter(b=>b.runs.some(r=>r.gap)).length;
       status2(`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(est?`・譜面にない部分 ${est} 小節を補完`:'')+(sh.shift?`・譜面は半音${sh.shift}つ低い形（カポ${sh.shift}相当）`:'')+(weak?`・要確認 ${weak} 小節`:''));
@@ -499,7 +508,11 @@ function makePlayer(prevId,audioId,gridId){
 })();
 </script>
 <script>
-if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});});}
+if('serviceWorker' in navigator){
+  // 新しい版の Service Worker に切り替わったら、一度だけ読み込み直して新しい版を表示する
+  if(navigator.serviceWorker.controller){let done=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(done)return;done=true;location.reload();});}
+  window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});}).catch(()=>{});});
+}
 </script>
 </body>
 </html>

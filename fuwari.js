@@ -168,7 +168,8 @@
       const chords = [];
       for (let r = 0; r < (ln.rep || 1); r++) ln.segs.forEach((s, si) => { if (s.chord) chords.push({ name: s.chord, weight: Math.max(1, [...s.text].length), ref: { line: li, seg: si, rep: r } }); });
       if (!chords.length) return;
-      if (paraStart && k > 0) gaps.push(k);
+      // 補う枠を置ける位置：段落の頭と、コードだけの行（間奏など）の前後
+      if ((paraStart || ln.kind === 'chords') && k > 0) gaps.push(k);
       paraStart = ln.kind === 'chords'; // コードだけの行（イントロ等）の後ろも区切り
       ln.block = blocks.length;
       blocks.push({ time: null, chords });
@@ -656,14 +657,24 @@
   }
   FW.renderBar = renderBar;
 
+  /** 出力用の 1 小節：コードだけを書く（休みの「-」は書かない）。拍数が不ぞろいのときだけ「/」で拍を示す */
+  function renderRuns(runs) {
+    const rs = runs.filter(r => r.name !== 'N');
+    if (!rs.length) return 'N.C.';
+    if (rs.length === 1) return '[' + rs[0].name + ']';
+    const even = rs.every(r => r.beats === rs[0].beats);
+    return rs.map(r => '[' + r.name + ']' + (even ? '' : ' /'.repeat(r.beats - 1))).join(' ');
+  }
+  FW.renderBarClean = bar => renderRuns(bar.runs);
+
   /**
    * 行の組み方：1 行 per 小節。同じ進行（per 小節ぶん）が曲中で繰り返される位置では行を改め、
    * 繰り返しの頭がいつも行の頭にそろうようにする。
    * @returns {{start:number, idx:number[], cells:string[]}[]}
    */
-  FW.layout = function (res, per) {
+  FW.layout = function (res, per, clean) {
     per = per || 4;
-    const cells = res.bars.map(b => renderBar(b, res.bpb)), n = cells.length;
+    const cells = res.bars.map(b => (clean ? renderRuns(b.runs) : renderBar(b, res.bpb))), n = cells.length;
     const keyAt = i => (i + per <= n ? cells.slice(i, i + per).join('|') : null);
     const count = new Map();
     for (let i = 0; i < n; i++) { const k = keyAt(i); if (k) count.set(k, (count.get(k) || 0) + 1); }
@@ -679,30 +690,37 @@
   };
 
   /**
+   * コードだけの譜面（小節表）を ChordWiki 形式で出力する。
+   * 譜面として必要なものだけを書く（BPM・要確認の一覧などの診断は書かない。アプリの画面で示す）
    * @param {object} res FW.align の結果
    * @param {object} parsed FW.parseChordText の結果
-   * @param {{perLine?:number, sections?:boolean}} opts
+   * @param {{perLine?:number, linesPerPara?:number, headings?:'none'|'bar'|'time'}} opts
+   *   headings：段落（既定 2 行＝8 小節）ごとの見出し。none=なし（既定）、bar=小節番号、time=時刻と小節番号
    */
   FW.toChordWiki = function (res, parsed, opts) {
     opts = opts || {};
-    const per = opts.perLine || 4, bpb = res.bpb;
+    const per = opts.perLine || 4, headings = opts.headings || 'none';
     const out = [];
     if (parsed.title) out.push('{title:' + parsed.title + '}');
     if (parsed.subtitle) out.push('{subtitle:' + parsed.subtitle + '}');
     if (parsed.key) out.push('{key:' + parsed.key + '}');
-    out.push('{comment:BPM ' + Math.round(res.bpm) + '　' + bpb + '/4　全' + res.bars.length + '小節（音源から自動で譜割り）}');
-    const weak = res.bars.map((b, i) => {
-      if (!b.weak) return null;
-      const s = (b.suggest || []).map(x => x.from + '→' + x.to + '？').join(' ');
-      return (i + 1) + (s ? '（' + s + '）' : '');
-    }).filter(Boolean);
-    if (weak.length) out.push('{comment:要確認の小節（音とコードの一致が弱い）：' + weak.join('、') + '}');
     const linesPerPara = opts.linesPerPara || 2;
-    FW.layout(res, per).forEach((ln, li) => {
-      if (li % linesPerPara === 0) { out.push(''); out.push('{comment:' + mmss(res.bars[ln.start].start) + '（' + (ln.start + 1) + '小節目）}'); }
+    FW.layout(res, per, true).forEach((ln, li) => {
+      if (li % linesPerPara === 0) {
+        out.push('');
+        if (headings === 'time') out.push('{comment:' + mmss(res.bars[ln.start].start) + '（' + (ln.start + 1) + '小節目）}');
+        else if (headings === 'bar') out.push('{comment:' + (ln.start + 1) + '小節目}');
+      }
       out.push('| ' + ln.cells.join(' | ') + ' |');
     });
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  };
+
+  /** 画面に示す診断：要確認の小節（候補つき）と、音から補った小節の数 */
+  FW.diagnostics = function (res) {
+    const weak = [];
+    res.bars.forEach((b, i) => { if (b.weak) weak.push({ bar: i + 1, start: b.start, suggest: (b.suggest || []).map(x => x.from + '→' + x.to) }); });
+    return { weak, estimated: res.bars.filter(b => b.runs.some(r => r.gap)).length, bpm: res.bpm, bars: res.bars.length, shift: res.shift || 0 };
   };
 
   /**
@@ -788,49 +806,105 @@
   };
 
   /**
-   * 歌詞つきの譜面を、音源で譜割りした結果と合わせて出力する
-   *  - 各歌詞行の上に「{comment:0:16　| C G | Am F |}」の形で、その行の小節を書く
-   *  - 歌詞の中のコード位置は譜面のまま。[?] は音から推定したコードに置き換える
-   *  - 譜面にない演奏（イントロ・間奏・アウトロ）は、音から推定した小節として差し込む
+   * 歌詞つきの譜面を、音源で譜割りした結果と合わせて出力する。
+   * ChordWiki に貼ってそのまま使える譜面だけを書く（時刻・小節番号・BPM・要確認の一覧は書かない）
+   *  - 歌詞行：譜面のまま（[?] は音から推定したコードに置き換える）。bars='inline' なら小節の頭に「|」を入れる
+   *  - コードだけの行（イントロなど）：続く行をまとめ、音源から割った小節で書く（×2 は展開）
+   *  - 譜面にない演奏（イントロ・間奏・アウトロ）：短い見出しと小節で差し込む
    * @param {object} res FW.align の結果
    * @param {object} sheet FW.parseSheet の結果
-   * @param {{perLine?:number, barGuide?:boolean}} opts
+   * @param {{perLine?:number, bars?:'none'|'inline'}} opts
    */
   FW.toChordWikiSheet = function (res, sheet, opts) {
     opts = opts || {};
-    const per = opts.perLine || 4, bpb = res.bpb, guide = opts.barGuide !== false;
+    const per = opts.perLine || 4, bpb = res.bpb, inline = opts.bars === 'inline';
     const out = [], m = sheet.meta;
     if (m.title) out.push('{title:' + m.title + '}');
     if (m.subtitle) out.push('{subtitle:' + m.subtitle + '}');
     if (m.key) out.push('{key:' + m.key + '}');
     if (m.capo) out.push('{comment:Capo ' + m.capo + '}');
-    out.push('{comment:BPM ' + Math.round(res.bpm) + '　' + bpb + '/4　全' + res.bars.length + '小節（音源で譜割り）}');
-    if (res.shift) out.push('{comment:譜面のコードは、実際の音より半音' + res.shift + 'つ低い形で書かれています（カポ' + res.shift + '相当）}');
-    const plain = b => renderBar(b, bpb).replace(/[\[\]]/g, '');
-    const barRows = list => { const rows = []; for (let i = 0; i < list.length; i += per) rows.push('| ' + list.slice(i, i + per).map(bi => renderBar(res.bars[bi], bpb)).join(' | ') + ' |'); return rows; };
-    const { blocks, notes } = FW.sheetBlocks(res, sheet);
-    out.push('');
-    for (const b of blocks) {
-      if (b.kind === 'blank') { if (out[out.length - 1] !== '') out.push(''); continue; }
-      if (b.kind === 'other') { out.push(b.raw); continue; }
-      if (b.kind === 'gap') {
-        if (out[out.length - 1] !== '') out.push('');
-        out.push('{comment:' + b.label + '　' + mmss(res.bars[b.bars[0]].start) + '（' + (b.bars[0] + 1) + '小節目〜、' + b.bars.length + '小節）}');
-        out.push(...barRows(b.bars)); out.push('');
-        continue;
+    else if (res.shift) out.push('{comment:' + (res.shift <= 7 ? 'Capo ' + res.shift : '半音' + (12 - res.shift) + '下げ') + '}');
+    // 拍 → その拍のコード
+    const beat = new Map();
+    res.bars.forEach(b => { let j = b.b0; b.runs.forEach(r => { for (let i = 0; i < r.beats; i++, j++) beat.set(j, r); }); });
+    // 条件に合う拍だけで小節を作る（1 小節が 2 つの行にまたがるときは、それぞれの行の分だけを書く）
+    const barsOf = pred => {
+      const cells = [];
+      res.bars.forEach(b => {
+        const runs = [];
+        for (let j = b.b0; j < b.b0 + bpb; j++) {
+          const r = beat.get(j);
+          if (!r || r.name === 'N' || !pred(r, j)) continue;
+          const last = runs[runs.length - 1];
+          if (last && last.key === r.key) last.beats++; else runs.push({ name: r.name, beats: 1, key: r.key });
+        }
+        if (runs.length) cells.push(renderRuns(runs));
+      });
+      return cells;
+    };
+    const rows = cells => { const o = []; for (let i = 0; i < cells.length; i += per) o.push('| ' + cells.slice(i, i + per).join(' | ') + ' |'); return o; };
+    const blank = () => { if (out.length && out[out.length - 1] !== '') out.push(''); };
+    const lineK0 = new Map();
+    res.seq.forEach((q, k) => { if (q.ref && !lineK0.has(q.ref.line)) lineK0.set(q.ref.line, k); });
+    const gapsBy = new Map();
+    for (const g of res.gaps) { if (!gapsBy.has(g.before)) gapsBy.set(g.before, []); gapsBy.get(g.before).push(g); }
+    // コードだけの行は、続くものをまとめて小節で書く
+    let group = null, after = 'start'; // after：直前に書いたもの（bars=小節、text=歌詞、section=見出し）
+    const flush = () => {
+      if (!group) return;
+      const g = group; group = null;
+      const cells = barsOf(r => r.k >= 0 && res.seq[r.k].ref && g.has(res.seq[r.k].ref.line));
+      if (after === 'text') blank();
+      if (cells.length) out.push(...rows(cells));
+      else g.forEach(li => out.push(sheet.lines[li].segs.map(x => '[' + (x.chord || x.raw) + ']').join(' ')));
+      after = 'bars';
+    };
+    const emitGaps = k => {
+      const gs = gapsBy.get(k); if (!gs) return;
+      gapsBy.delete(k); flush();
+      for (const g of gs) {
+        const cells = barsOf((r, j) => r.gap && j >= g.start && j <= g.end);
+        if (!cells.length) continue;
+        const linesAfter = [...lineK0.values()].filter(v => v >= g.before).length;
+        let label = '';
+        if (cells.length >= 8 && linesAfter <= 1) label = 'ここから先はスクショにない部分（コードは音源からの推定）';
+        else if (cells.length > 2) label = g.before === 0 ? 'イントロ' : g.before >= res.K ? 'アウトロ' : '間奏';
+        if (label) { blank(); out.push('{comment:' + label + '}'); }
+        else if (after === 'text') blank();
+        out.push(...rows(cells));
+        after = 'bars';
       }
-      if (b.kind === 'section') { out.push('{comment:' + b.label + (b.bar != null ? '　' + mmss(res.bars[b.bar].start) + '（' + (b.bar + 1) + '小節目〜）' : '') + '}'); continue; }
-      if (b.kind === 'chords') { if (b.bars.length) out.push(...barRows(b.bars)); else out.push(b.text); continue; }
-      if (guide && b.guideBars.length) out.push('{comment:' + mmss(res.bars[b.guideBars[0]].start) + '　| ' + b.guideBars.map(bi => plain(res.bars[bi])).join(' | ') + ' |}');
-      out.push(b.text);
-    }
-    // 要確認（音とコードの一致が弱い小節）と、[?] を推定した注記を冒頭に
-    const weak = res.bars.map((b, i) => (b.weak ? (i + 1) + ((b.suggest || []).length ? '（' + b.suggest.map(x => x.from + '→' + x.to + '？').join(' ') + '）' : '') : null)).filter(Boolean);
-    const head = [];
-    if (weak.length) head.push('{comment:要確認の小節（音とコードの一致が弱い）：' + weak.join('、') + '}');
-    if (notes.length) head.push('{comment:読み取れなかったコード [?] を音から推定：' + notes.join('、') + '}');
-    const at = out.indexOf('');
-    out.splice(at < 0 ? out.length : at, 0, ...head);
+    };
+    out.push('');
+    let pendingBlank = false;
+    sheet.lines.forEach((ln, li) => {
+      const k0 = lineK0.get(li);
+      if (ln.kind === 'blank') { pendingBlank = true; return; }
+      if (k0 != null) emitGaps(k0);
+      if (ln.kind === 'chords' && k0 != null) { if (!group) group = new Set(); group.add(li); pendingBlank = false; return; }
+      flush();
+      if (pendingBlank || after === 'bars') blank();
+      pendingBlank = false;
+      if (ln.kind === 'other') { out.push(ln.raw); after = 'text'; return; }
+      if (ln.kind === 'section') { blank(); out.push('{comment:' + ln.label + '}'); after = 'section'; return; }
+      after = 'text';
+      if (ln.kind === 'chords') { out.push(ln.segs.map(x => '[' + (x.chord || x.raw) + ']').join(' ')); return; }
+      // 歌詞行
+      let txt = ln.lead, kk = k0 == null ? -1 : k0;
+      ln.segs.forEach(x => {
+        let nm = x.chord || x.raw, bar = false;
+        if (x.chord && kk >= 0) {
+          if (x.chord === '?' && res.resolved.has(kk)) nm = res.resolved.get(kk);
+          bar = inline && res.seqStart[kk] >= 0 && (((res.seqStart[kk] - res.barStart) % bpb) + bpb) % bpb === 0;
+          kk++;
+        }
+        txt += (bar ? '|' : '') + '[' + nm + ']' + x.text;
+      });
+      out.push(txt);
+    });
+    flush();
+    emitGaps(res.K);
+    for (const k of [...gapsBy.keys()]) emitGaps(k);
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
   };
 
