@@ -1,7 +1,7 @@
 {
   "name": "ChordWiki 変換ツール",
   "short_name": "ChordWiki変換",
-  "description": "コード行＋歌詞行の譜面を ChordWiki の書式（[C]歌詞）に変換するツール",
+  "description": "テキスト・PDF・スクショ・音源から、ChordWiki の書式（[C]歌詞）の譜面を作るツール",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
