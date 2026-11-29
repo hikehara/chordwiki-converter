@@ -706,6 +706,88 @@
   };
 
   /**
+   * 歌詞つきの譜面と、音源で譜割りした結果を、出力の順に並べた「ブロック」にする
+   * （ChordWiki の出力と、アプリの確認画面の両方で使う）
+   *  - lyric：歌詞行。bars はその行が受け持つ小節（各小節は 1 回だけどこかの行に属する）
+   *  - chords：コードだけの行（イントロ等）。bars は小節
+   *  - gap：譜面にない演奏を音から推定した小節（イントロ・間奏・アウトロ・スクショの範囲外）
+   *  - section / blank / other：見出し・空行・その他
+   */
+  FW.sheetBlocks = function (res, sheet) {
+    const bpb = res.bpb;
+    const barOfBeat = j => Math.floor((j - res.barStart) / bpb);
+    const beatTime = j => { const b = res.bars[barOfBeat(j)]; return b ? b.start + (j - b.b0) * (b.end - b.start) / bpb : 0; };
+    const notes = [];
+    // 譜面の各行が受け持つ拍の範囲
+    const lineSpan = new Map();
+    const order = sheet.lines.map((ln, i) => i).filter(i => sheet.lines[i].block != null);
+    for (const li of order) {
+      const k0 = res.seq.findIndex(q => q.ref && q.ref.line === li);
+      if (k0 < 0) continue;
+      const k1 = k0 + sheet.blocks[sheet.lines[li].block].chords.length - 1;
+      if (res.seqStart[k0] >= 0) lineSpan.set(li, { s: res.seqStart[k0], e: res.seqEnd[k1], k0, k1 });
+    }
+    // 小節を、その拍の多くを受け持つ行に割り当てる
+    const barLine = res.bars.map(b => {
+      const cnt = new Map();
+      for (let j = b.b0; j < b.b0 + bpb; j++) for (const [li, sp] of lineSpan) if (j >= sp.s && j <= sp.e) cnt.set(li, (cnt.get(li) || 0) + 1);
+      let bestL = null, bc = 0; for (const [li, c] of cnt) if (c > bc || (c === bc && li < bestL)) { bestL = li; bc = c; }
+      return bestL;
+    });
+    // 補った区間（譜面にない演奏）：どの行にも属さない小節
+    const gapBefore = new Map();
+    for (const g of res.gaps) {
+      const bs = []; res.bars.forEach((b, bi) => { if (barLine[bi] === null && b.b0 + bpb - 1 >= g.start && b.b0 <= g.end && b.runs.some(r => r.gap)) bs.push(bi); });
+      if (bs.length) gapBefore.set(g.before, (gapBefore.get(g.before) || []).concat(bs));
+    }
+    const blocks = [];
+    const emitGap = (k, where) => {
+      const bs = gapBefore.get(k); if (!bs) return;
+      gapBefore.delete(k);
+      // 後ろに残る譜面の行がほとんどない長い区間は、スクショに写っていない部分とみなす
+      const laterLines = new Set(barLine.slice(bs[bs.length - 1] + 1).filter(x => x !== null)).size;
+      const label = where === 'start' ? 'イントロ（譜面になし・音源から推定）'
+        : (laterLines <= 1 && bs.length >= 8) ? '譜面にない部分（スクショの範囲外かもしれません・音源から推定）'
+        : where === 'end' ? 'アウトロ（譜面になし・音源から推定）' : '間奏（譜面になし・音源から推定）';
+      blocks.push({ kind: 'gap', label, bars: bs });
+    };
+    emitGap(0, 'start');
+    sheet.lines.forEach((ln, li) => {
+      const sp = lineSpan.get(li);
+      // 補った区間は、次の行の前（見出しがあれば見出しの前）に出す
+      const nxLine = order.find(i => i >= li && lineSpan.has(i));
+      const nxk = nxLine != null ? lineSpan.get(nxLine).k0 : -1;
+      if (nxk > 0 && (ln.kind === 'section' || ln.kind === 'blank' || sp)) emitGap(nxk, 'mid');
+      if (ln.kind === 'blank') { blocks.push({ kind: 'blank' }); return; }
+      if (ln.kind === 'other') { blocks.push({ kind: 'other', raw: ln.raw }); return; }
+      if (ln.kind === 'section') {
+        const nx = order.find(i => i > li && lineSpan.has(i));
+        const t = nx != null ? lineSpan.get(nx) : null;
+        const bi = t ? Math.max(0, barOfBeat(t.s)) : -1;
+        blocks.push({ kind: 'section', label: ln.label, bar: t && res.bars[bi] ? bi : null });
+        return;
+      }
+      const myBars = []; barLine.forEach((l, bi) => { if (l === li) myBars.push(bi); });
+      if (ln.kind === 'chords') { blocks.push({ kind: 'chords', bars: myBars, text: ln.segs.map(s => '[' + (s.chord || s.raw) + ']').join(' ') }); return; }
+      // 歌詞行：歌詞の中のコードは譜面のまま（[?] だけ推定に置き換え）
+      const segs = []; let kk = sp ? sp.k0 : -1;
+      ln.segs.forEach(s => {
+        let nm = s.chord || s.raw;
+        if (s.chord && kk >= 0) {
+          if (s.chord === '?' && res.resolved.has(kk)) { nm = res.resolved.get(kk); notes.push(nm + '（' + mmss(beatTime(res.seqStart[kk])) + '）'); }
+          kk++;
+        }
+        segs.push({ chord: nm, text: s.text });
+      });
+      const guideBars = sp ? (myBars.length ? myBars : [Math.max(0, barOfBeat(sp.s))]) : [];
+      blocks.push({ kind: 'lyric', li, lead: ln.lead, segs, bars: myBars, guideBars, start: sp ? beatTime(sp.s) : null, text: ln.lead + segs.map(x => '[' + x.chord + ']' + x.text).join('') });
+    });
+    emitGap(res.K, 'end');
+    for (const k of [...gapBefore.keys()]) emitGap(k, 'mid');
+    return { blocks, notes };
+  };
+
+  /**
    * 歌詞つきの譜面を、音源で譜割りした結果と合わせて出力する
    *  - 各歌詞行の上に「{comment:0:16　| C G | Am F |}」の形で、その行の小節を書く
    *  - 歌詞の中のコード位置は譜面のまま。[?] は音から推定したコードに置き換える
@@ -724,84 +806,24 @@
     if (m.capo) out.push('{comment:Capo ' + m.capo + '}');
     out.push('{comment:BPM ' + Math.round(res.bpm) + '　' + bpb + '/4　全' + res.bars.length + '小節（音源で譜割り）}');
     if (res.shift) out.push('{comment:譜面のコードは、実際の音より半音' + res.shift + 'つ低い形で書かれています（カポ' + res.shift + '相当）}');
-    const barOfBeat = j => Math.floor((j - res.barStart) / bpb);
-    const beatTime = j => { const b = res.bars[barOfBeat(j)]; return b ? b.start + (j - b.b0) * (b.end - b.start) / bpb : 0; };
     const plain = b => renderBar(b, bpb).replace(/[\[\]]/g, '');
-    const notes = [];
-    // 譜面の各行が受け持つ拍の範囲
-    const lineSpan = new Map();
-    const order = sheet.lines.map((ln, i) => i).filter(i => sheet.lines[i].block != null);
-    for (const li of order) {
-      const k0 = res.seq.findIndex(q => q.ref && q.ref.line === li);
-      if (k0 < 0) continue;
-      const k1 = k0 + sheet.blocks[sheet.lines[li].block].chords.length - 1;
-      if (res.seqStart[k0] >= 0) lineSpan.set(li, { s: res.seqStart[k0], e: res.seqEnd[k1], k0, k1 });
-    }
-    // 小節を、その拍の多くを受け持つ行に割り当てる（各小節は 1 回だけ出る）
-    const barLine = res.bars.map(b => {
-      const cnt = new Map();
-      for (let j = b.b0; j < b.b0 + bpb; j++) for (const [li, sp] of lineSpan) if (j >= sp.s && j <= sp.e) cnt.set(li, (cnt.get(li) || 0) + 1);
-      let bestL = null, bc = 0; for (const [li, c] of cnt) if (c > bc || (c === bc && li < bestL)) { bestL = li; bc = c; }
-      return bestL;
-    });
     const barRows = list => { const rows = []; for (let i = 0; i < list.length; i += per) rows.push('| ' + list.slice(i, i + per).map(bi => renderBar(res.bars[bi], bpb)).join(' | ') + ' |'); return rows; };
-    // 補った区間（譜面にない演奏）：どの行にも属さない小節
-    const gapBefore = new Map();
-    for (const g of res.gaps) {
-      const bs = []; res.bars.forEach((b, bi) => { if (barLine[bi] === null && b.b0 + bpb - 1 >= g.start && b.b0 <= g.end && b.runs.some(r => r.gap)) bs.push(bi); });
-      if (bs.length) gapBefore.set(g.before, (gapBefore.get(g.before) || []).concat(bs));
-    }
-    const emitGap = (k, where) => {
-      const bs = gapBefore.get(k); if (!bs) return;
-      gapBefore.delete(k);
-      const label = where === 'start' ? 'イントロ' : where === 'end' ? 'アウトロ' : '間奏';
-      if (out[out.length - 1] !== '') out.push('');
-      out.push('{comment:' + label + '（譜面になし・音源から推定）　' + mmss(res.bars[bs[0]].start) + '（' + (bs[0] + 1) + '小節目〜、' + bs.length + '小節）}');
-      out.push(...barRows(bs));
-      out.push('');
-    };
+    const { blocks, notes } = FW.sheetBlocks(res, sheet);
     out.push('');
-    emitGap(0, 'start');
-    sheet.lines.forEach((ln, li) => {
-      const sp = lineSpan.get(li);
-      // 補った区間は、次の行の前（見出しがあれば見出しの前）に出す
-      const nxLine = order.find(i => i >= li && lineSpan.has(i));
-      const nxk = nxLine != null ? lineSpan.get(nxLine).k0 : -1;
-      if (nxk > 0 && (ln.kind === 'section' || ln.kind === 'blank' || sp)) emitGap(nxk, 'mid');
-      if (ln.kind === 'blank') { if (out[out.length - 1] !== '') out.push(''); return; }
-      if (ln.kind === 'other') { out.push(ln.raw); return; }
-      if (ln.kind === 'section') {
-        // 見出しに、次の行が始まる時刻と小節番号を添える
-        const nx = order.find(i => i > li && lineSpan.has(i));
-        const t = nx != null ? lineSpan.get(nx) : null;
-        const bi = t ? Math.max(0, barOfBeat(t.s)) : -1;
-        out.push('{comment:' + ln.label + (t && res.bars[bi] ? '　' + mmss(res.bars[bi].start) + '（' + (bi + 1) + '小節目〜）' : '') + '}');
-        return;
+    for (const b of blocks) {
+      if (b.kind === 'blank') { if (out[out.length - 1] !== '') out.push(''); continue; }
+      if (b.kind === 'other') { out.push(b.raw); continue; }
+      if (b.kind === 'gap') {
+        if (out[out.length - 1] !== '') out.push('');
+        out.push('{comment:' + b.label + '　' + mmss(res.bars[b.bars[0]].start) + '（' + (b.bars[0] + 1) + '小節目〜、' + b.bars.length + '小節）}');
+        out.push(...barRows(b.bars)); out.push('');
+        continue;
       }
-      const myBars = []; barLine.forEach((l, bi) => { if (l === li) myBars.push(bi); });
-      if (ln.kind === 'chords') {
-        if (myBars.length) out.push(...barRows(myBars));
-        else out.push(ln.segs.map(s => '[' + (s.chord || s.raw) + ']').join(' '));
-        return;
-      }
-      // 歌詞行：上にその行の小節を書き、歌詞の中のコードは譜面のまま（[?] だけ推定に置き換え）
-      if (guide && sp) {
-        const bs = myBars.length ? myBars : [Math.max(0, barOfBeat(sp.s))];
-        out.push('{comment:' + mmss(res.bars[bs[0]].start) + '　| ' + bs.map(bi => plain(res.bars[bi])).join(' | ') + ' |}');
-      }
-      let txt = ln.lead, kk = sp ? sp.k0 : -1;
-      ln.segs.forEach(s => {
-        let nm = s.chord || s.raw;
-        if (s.chord && kk >= 0) {
-          if (s.chord === '?' && res.resolved.has(kk)) { nm = res.resolved.get(kk); notes.push(nm + '（' + mmss(beatTime(res.seqStart[kk])) + '）'); }
-          kk++;
-        }
-        txt += '[' + nm + ']' + s.text;
-      });
-      out.push(txt);
-    });
-    emitGap(res.K, 'end');
-    for (const k of [...gapBefore.keys()]) emitGap(k, 'mid');
+      if (b.kind === 'section') { out.push('{comment:' + b.label + (b.bar != null ? '　' + mmss(res.bars[b.bar].start) + '（' + (b.bar + 1) + '小節目〜）' : '') + '}'); continue; }
+      if (b.kind === 'chords') { if (b.bars.length) out.push(...barRows(b.bars)); else out.push(b.text); continue; }
+      if (guide && b.guideBars.length) out.push('{comment:' + mmss(res.bars[b.guideBars[0]].start) + '　| ' + b.guideBars.map(bi => plain(res.bars[bi])).join(' | ') + ' |}');
+      out.push(b.text);
+    }
     // 要確認（音とコードの一致が弱い小節）と、[?] を推定した注記を冒頭に
     const weak = res.bars.map((b, i) => (b.weak ? (i + 1) + ((b.suggest || []).length ? '（' + b.suggest.map(x => x.from + '→' + x.to + '？').join(' ') + '）' : '') : null)).filter(Boolean);
     const head = [];
