@@ -1,9 +1,10 @@
 // ChordWiki 変換ツールの Service Worker
 //  - アプリ本体（index.html・fuwari.js・sheet.js など）は「ネットワーク優先」：開くたびに最新を取りにいき、
 //    つながらないときだけキャッシュを使う（古い版が表示され続けないようにする）
-//  - 読み取りの部品（vendor/ 約13MB）とアイコンは「キャッシュ優先」：一度取れば取り直さない。版が上がっても引き継ぐ
+//  - 読み取りの部品（vendor/：文字の読み取り 約13MB、PDF の読み取り 約2MB＋必要な分）とアイコンは「キャッシュ優先」：
+//    一度取れば取り直さない。版が上がっても引き継ぐ
 const PREFIX = 'chordwiki-converter-';
-const CACHE = PREFIX + 'v6';
+const CACHE = PREFIX + 'v7';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fuwari.js', './sheet.js'];
 const isStatic = (url) => /\/vendor\//.test(url.pathname) || /\.(png|ico)$/.test(url.pathname);
 
