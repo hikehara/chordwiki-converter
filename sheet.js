@@ -26,7 +26,7 @@
   const CJK = /[぀-ヿ㐀-鿿豈-﫿ｦ-ﾟ々〆ー]/;
   const SECTION = /^(intro|verse|pre-?chorus|chorus|bridge|interlude|instrumental|solo|outro|ending|hook|refrain|break|coda|イントロ|前奏|間奏|後奏|アウトロ|エンディング|[A-DＡ-Ｄ]メロ|サビ|大サビ|ラストサビ|落ちサビ|ブリッジ)\s*\d*$/i;
   // サイトの UI に出てくる言葉（曲名・歌手と取り違えない）
-  const UI = /ログイン|表示|設定|ミュージック|ビデオ|ストローク|パターン|楽器|ギター|ウクレレ|ピアノ|ベース|パワーコード|簡単|押さえ|利き|マイコード|編集|機能|スクロール|デザイン|切り替え|作詞|作曲|編曲|検索|メニュー|評価|お気に入り|共有|広告|u-?fret|chords?\s*site|tuning|チューニング/i;
+  const UI = /ログイン|表示|設定|コード譜|ミュージック|ビデオ|ストローク|パターン|楽器|ギター|ウクレレ|ピアノ|ベース|パワーコード|簡単|押さえ|利き|マイコード|編集|機能|スクロール|デザイン|切り替え|作詞|作曲|編曲|検索|メニュー|評価|お気に入り|共有|広告|u-?fret|chords?\s*site|tuning|チューニング/i;
 
   /** OCR の読み誤りを直してコード名にする。コードでなければ null */
   function fixChord(tok) {
@@ -62,35 +62,47 @@
   }
   const isNoise = t => /^[_\-–—~"”“'’`.,。、・|｜:;*+†‡]+$/.test(norm(t));
 
-  /** くっついて読まれた 2 つのコード（「Em/GF」→ Em/G と F）を分ける */
-  function splitPair(t) {
+  const CHORD_G = /[A-G][#b]?(?:maj|min|dim|aug|sus|add|omit|M|m|[#b+\-]?\d+|\+|-|°|ø|\(|\)|,)*(?:\/[A-G][#b]?)?/g;
+  /** くっついて読まれたコード（「Em/GF」→ Em/G・F、「CGAmF」→ C・G・Am・F）を分ける。分けられなければ null */
+  function splitMerged(t) {
     if (CJK.test(t) || CHORD.test(t)) return null;
-    for (let i = t.length - 1; i >= 1; i--) {
-      const a = t.slice(0, i), b = t.slice(i);
-      // 「GA」「BB」のような音名 2 つだけのものは分けない（分数コードの「/」が消えたものとして扱う）
-      if (a.length < 2 && b.length < 2) continue;
-      if (a.length === 1 && b[0] === a) continue; // 「EE/G#」は二重読み（E/G#）
-      if (/^[A-G]/.test(b) && CHORD.test(a) && CHORD.test(b)) return [a, b];
-    }
-    return null;
+    const parts = t.match(CHORD_G);
+    if (!parts || parts.length < 2 || parts.join('') !== t) return null;
+    if (parts.length === 2 && parts[0].length === 1 && parts[1][0] === parts[0]) return null; // 「EE/G#」は二重読み（E/G#）
+    return parts;
   }
 
-  /** 「CcC_G」のように下線でつながった語や、くっついた 2 つのコードを分ける（位置は文字数で按分） */
-  function splitWords(words) {
+  /**
+   * 「CcC_G」のように下線でつながった語や、くっついたコードを分ける（位置は文字ごとの箱、なければ文字数で按分）。
+   * 音名 2 つだけの語（「FG」「GA」）は、「F G」の空白が消えたのか「G/A」の斜線が消えたのか文字だけでは決められない。
+   * 画像の画素（inkFine）で、2 文字の間にはっきりした隙間があれば 2 つのコード、なければ分数コードとする
+   */
+  function splitWords(words, line) {
     const out = [];
+    const fine = (line && line.inkFine) || null, lh = line ? Math.max(1, line.bbox.y1 - line.bbox.y0) : 0;
     for (const w of words) {
       let parts = norm(w.text).split(/_+/).filter(Boolean);
-      if (parts.length === 1) { const sp = splitPair(parts[0].replace(/[~.,'"`]+$/, '')); if (sp) parts = sp; }
+      if (parts.length === 1) {
+        const sp = splitMerged(parts[0].replace(/[~.,'"`]+$/, ''));
+        if (sp && sp.length === 2 && sp[0].length === 1 && sp[1].length === 1) {
+          const rs = fine ? fine.filter(r => r[1] > w.bbox.x0 - 1 && r[0] < w.bbox.x1 + 1) : [];
+          if (rs.length === 2 && rs[1][0] - rs[0][1] >= 0.18 * lh) {
+            out.push({ ...w, text: sp[0], split: true, weakSplit: true, bbox: { ...w.bbox, x0: rs[0][0], x1: rs[0][1] }, symbols: [] });
+            out.push({ ...w, text: sp[1], split: true, weakSplit: true, bbox: { ...w.bbox, x0: rs[1][0], x1: rs[1][1] }, symbols: [] });
+            continue;
+          }
+        } else if (sp) parts = sp;
+      }
       if (parts.length <= 1 || CJK.test(w.text)) { out.push(w); continue; }
       const raw = norm(w.text), total = raw.length, wd = (w.bbox.x1 - w.bbox.x0) / total;
-      // 文字ごとの箱があればそれを使う（英字の箱は位置が正確）。なければ文字数で按分
+      const weakSplit = parts.every(x => x.length === 1); // 「GED」のような 1 文字ずつの連結は、ボタンなどの読み違いでも起きる
       const syms = (w.symbols || []).length === total ? w.symbols : null;
       let off = 0;
       for (const p of parts) {
         const at = raw.indexOf(p, off); off = at + p.length;
-        const bb = syms ? { x0: Math.min(...syms.slice(at, at + p.length).map(s => s.bbox.x0)), x1: Math.max(...syms.slice(at, at + p.length).map(s => s.bbox.x1)) }
+        const bb = syms ? { x0: Math.min(...syms.slice(at, at + p.length).map(x => x.bbox.x0)), x1: Math.max(...syms.slice(at, at + p.length).map(x => x.bbox.x1)) }
           : { x0: w.bbox.x0 + at * wd, x1: w.bbox.x0 + (at + p.length) * wd };
-        out.push({ ...w, text: p, split: true, bbox: { ...w.bbox, ...bb }, symbols: [] });
+        out.push({ ...w, text: p, split: true, weakSplit, bbox: { ...w.bbox, ...bb }, symbols: [] });
       }
     }
     return out;
@@ -98,7 +110,7 @@
 
   /** 行の種類を判定する */
   function classify(line) {
-    const words = splitWords(line.words.filter(w => w.text && w.text.trim() && !isNoise(w.text)));
+    const words = splitWords(line.words.filter(w => w.text && w.text.trim() && !isNoise(w.text) && !SITEWORD.test(norm(w.text))), line);
     let joined = norm(words.map(w => w.text).join(' ')).trim();
     // 「[Intro]l」のように括弧の後ろに付いた読み誤りは落とす
     const br = /^[\[【]([^\]】]+)[\]】]/.exec(joined);
@@ -111,16 +123,16 @@
       return { type: 'section', label };
     }
     if (!words.length) return { type: 'empty' };
-    let chords = [], rep = 0, other = 0, unknown = [], cjk1 = 0, cjkLong = 0, clean = 0;
+    let chords = [], rep = 0, other = 0, unknown = [], cjk1 = 0, cjkLong = 0, clean = 0, cleanLong = 0;
     for (const w of words) {
       const r = repeatOf(w.text);
       if (r) { rep = r; continue; }
-      if (isNC(w.text)) { chords.push({ name: 'N.C.', x: w.bbox.x0, x1: w.bbox.x1, nc: true }); clean++; continue; }
+      if (isNC(w.text)) { chords.push({ name: 'N.C.', x: w.bbox.x0, x1: w.bbox.x1, nc: true }); clean++; cleanLong++; continue; }
       if (/^([\/%]|\|+|-)$/.test(norm(w.text))) continue;
       // 下の歌詞の 1 文字が紛れ込むことがある（「Dm7 G て C」など）
       if (CJK.test(w.text)) { if ([...norm(w.text)].length === 1) cjk1++; else cjkLong++; continue; }
       const c = fixChord(w.text);
-      if (c) { chords.push({ name: c, x: w.bbox.x0, x1: w.bbox.x1 }); if (!w.split && isCleanChord(w.text)) clean++; }
+      if (c) { chords.push({ name: c, x: w.bbox.x0, x1: w.bbox.x1 }); if (isCleanChord(w.text) && !w.weakSplit) { clean++; if (c.length >= 2) cleanLong++; } }
       else { other++; if (norm(w.text).replace(/[^A-Za-z0-9#]/g, '').length <= 4) unknown.push({ name: '?', x: w.bbox.x0, x1: w.bbox.x1 }); }
     }
     // コード行の条件：正しいコード名として読めた語が 1 つ以上あり（設定画面の「OFF」などを除く）、
@@ -129,7 +141,9 @@
     const enoughClean = clean >= 1 && (clean * 2 >= chords.length || chords.length >= 3);
     if (chords.length && fewCjk && enoughClean && (other <= Math.floor(chords.length / 4) || (other === unknown.length && other <= Math.ceil(chords.length / 2)))) {
       const all = chords.concat(other ? unknown : []).sort((a, b) => a.x - b.x);
-      return { type: 'chords', chords: all, rep };
+      // strong：コード行だと言い切れる行（きれいなコード名が 2 つ以上、または Dm7 のような 2 文字以上のコード名）。
+      // 「A」「C」1 文字だけの行は、設定画面のアイコンなどの読み違いでも起きるので、単独では信用しない
+      return { type: 'chords', chords: all, rep, clean, cleanLong, strong: (clean >= 2 || cleanLong >= 1) && (other === 0 || clean >= 3), allClean: clean === all.length };
     }
     return { type: 'text', words };
   }
@@ -292,11 +306,12 @@
     return out.replace(/\s+$/, '');
   }
 
+  const SITEWORD = /ufret|chordwiki|ultimate-?guitar|https?:|www\.|\.jp$|\.com$/i;
   function cleanText(words) {
     const parts = [];
     for (const w of words) {
       const t = norm(w.text).trim();
-      if (!t || isNoise(t)) continue;
+      if (!t || isNoise(t) || SITEWORD.test(t)) continue;
       if (parts.length && !(CJK.test(parts[parts.length - 1].slice(-1)) && CJK.test(t[0]))) parts.push(' ');
       parts.push(t);
     }
@@ -315,25 +330,50 @@
     }
     const stripMeta = t => t.replace(/\s*(capo|カポ|key\s*[:：]|キー\s*[:：]|tuning|チューニング|原曲キー).*$/i, '').trim();
     const ok = l => { const t = stripMeta(cleanText(l.cls.words)); return l.conf > 50 && t.length >= 1 && !/[:：]/.test(t) && !UI.test(t) && !/^[\d\s.%?]+$/.test(t); };
-    const cand = texts.filter(ok).sort((a, b) => b.h - a.h);
+    const titleLike = l => { const t = stripMeta(cleanText(l.cls.words)); return ok(l) && l.conf >= 60 && ([...t].filter(c => CJK.test(c)).length >= 2 || (t.match(/[A-Za-z]{3,}/g) || []).length >= 1); };
+    const cand = texts.filter(titleLike).sort((a, b) => a.bbox.y0 - b.bbox.y0);
     if (!cand.length) return;
     meta.title = cleanText(cand[0].cls.words).replace(/\s*[☆★♡♥].*$/, '');
     const after = texts.filter(l => l.bbox.y0 > cand[0].bbox.y1 && l.bbox.y0 - cand[0].bbox.y1 < 3 * cand[0].h).sort((a, b) => a.bbox.y0 - b.bbox.y0).find(ok);
-    if (after) meta.artist = cleanText(after.cls.words).replace(/\s*(capo|カポ|key\s*[:：]|キー\s*[:：]|tuning|チューニング|原曲キー).*$/i, '').trim();
+    if (after) {
+      const a = cleanText(after.cls.words).replace(/\s*(capo|カポ|key\s*[:：]|キー\s*[:：]|tuning|チューニング|原曲キー).*$/i, '').replace(/\s*[☆★♡♥].*$/, '').trim();
+      // かな 1 文字や記号だけのものは読み違いとみなして使わない（間違った歌手名を書くより空のほうがよい）
+      if (a && !/^[\u3040-\u30ff]$/.test(a) && /[\u3040-\u30ff\u3400-\u9fffA-Za-z]/.test(a) && after.conf >= 60) meta.artist = a;
+    }
   }
 
   /** 1 ページ（スクショ 1 枚）を譜面の行に */
   function pageToItems(page, isFirst, meta) {
-    const lines = page.lines.map(l => ({ ...l, cls: classify(l), h: l.bbox.y1 - l.bbox.y0 })).sort((a, b) => a.bbox.y0 - b.bbox.y0);
+    // 暗い地に明るい文字の行（サイトのヘッダーや色付きのボタン）は、譜面でも曲名でもないので使わない
+    const Hpx = page.H || 0;
+    const lines = page.lines.filter(l => !l.dark && !(Hpx && l.bbox.y1 >= Hpx * 0.994)).map(l => ({ ...l, cls: classify(l), h: l.bbox.y1 - l.bbox.y0 })).sort((a, b) => a.bbox.y0 - b.bbox.y0);
     const H = page.H || Math.max(1, ...lines.map(l => l.bbox.y1));
-    const isContent = l => l.cls.type === 'chords' || l.cls.type === 'section';
-    const first = lines.findIndex(isContent);
-    if (isFirst) readMeta(first < 0 ? lines : lines.slice(0, first), meta);
-    if (first < 0) return [];
-    let last = -1; for (let i = lines.length - 1; i >= 0; i--) if (isContent(lines[i])) { last = i; break; }
-    // 本文の範囲：最初のコード／見出しから、最後のコード行の直下の歌詞まで
-    let end = last;
-    if (lines[last + 1] && lines[last + 1].cls.type === 'text' && lines[last].cls.type === 'chords' && lines[last + 1].bbox.y0 - lines[last].bbox.y1 < 1.6 * lines[last].h) end = last + 1;
+    // 譜面のページか：確かなコード行が 2 行以上あること（1 行だけなら、確かなコード名が 3 つ以上並び、
+    // 2 文字以上のコード名を含むか、すぐ下に歌詞があること）。
+    // 設定画面など譜面でないスクショは、曲名などを拾うだけで本文には使わない
+    const strongIdx = []; lines.forEach((l, i) => { if (l.cls.type === 'chords' && l.cls.strong) strongIdx.push(i); });
+    const lyricBelow = i => { const n = lines[i + 1]; return !!n && n.cls.type === 'text' && n.bbox.y0 - lines[i].bbox.y1 < 1.6 * lines[i].h && [...norm(n.text)].filter(c => CJK.test(c) || /[A-Za-z]/.test(c)).length >= 4; };
+    const isScore = strongIdx.length >= 2 || (strongIdx.length === 1 && lines[strongIdx[0]].cls.clean >= 3 && (lines[strongIdx[0]].cls.cleanLong >= 1 || lyricBelow(strongIdx[0])));
+    if (!isScore) { if (isFirst) readMeta(lines, meta); return []; }
+    // 本文の範囲：最初の確かなコード行から、最後の確かなコード行（とその直下の歌詞）まで。
+    // その外側は、すぐ隣に続く見出し・きれいなコード行だけを加える（画面上部や下部の UI の文字を入れない）
+    const hRef = median(strongIdx.map(i => lines[i].h)) || 30;
+    const near = (a, b) => lines[b].bbox.y0 - lines[a].bbox.y1 < 4 * hRef;
+    const pairedBelow = i => lines[i + 1] && lines[i + 1].cls.type === 'text' && lines[i].cls.type === 'chords' && lines[i + 1].bbox.y0 - lines[i].bbox.y1 < 1.6 * lines[i].h;
+    let first = strongIdx[0], end = strongIdx[strongIdx.length - 1];
+    if (pairedBelow(end)) end++;
+    for (;;) { // 上へ
+      const p = first - 1;
+      if (p >= 0 && near(p, first) && (lines[p].cls.type === 'section' || (lines[p].cls.type === 'chords' && lines[p].cls.allClean))) { first = p; continue; }
+      if (p >= 1 && lines[p].cls.type === 'text' && lines[p - 1].cls.type === 'chords' && lines[p - 1].cls.allClean && pairedBelow(p - 1) && near(p, first)) { first = p - 1; continue; }
+      break;
+    }
+    for (;;) { // 下へ
+      const n = end + 1;
+      if (n < lines.length && near(end, n) && lines[n].cls.type === 'chords' && lines[n].cls.allClean) { end = pairedBelow(n) ? n + 1 : n; continue; }
+      break;
+    }
+    if (isFirst) readMeta(lines.slice(0, first), meta);
     const body = lines.slice(first, end + 1);
     // 1 文字の幅（em）：画像から測った文字のまとまりの幅の合計 ÷ 文字数の、行ごとの中央値。
     // 行の枠の高さはボタンが重なると大きく狂うので使わない（文字の箱の高さ→行の高さは予備）
@@ -373,6 +413,7 @@
     const gaps = []; for (let i = 1; i < body.length; i++) if (!(pairAt.has(i - 1))) gaps.push(body[i].bbox.y0 - body[i - 1].bbox.y1);
     const usual = median(gaps.filter(g => g > 0)) || 0;
     const items = [];
+    const hasCjkLyrics = texts.filter(l => CJK.test(l.text)).length * 2 >= texts.length;
     for (let i = 0; i < body.length; i++) {
       const l = body[i], prev = body[i - 1];
       const gapBefore = prev ? l.bbox.y0 - prev.bbox.y1 : 0;
@@ -381,13 +422,19 @@
       if (l.cls.type === 'section') { items.push({ kind: 'section', text: l.cls.label, ...base }); continue; }
       if (l.cls.type === 'chords') {
         const p = pairAt.get(i);
-        if (p) { items.push({ kind: 'lyric', text: mergeLine(p.chords, p.lay, conv, em), ...base }); i++; }
+        if (p) {
+          let text = mergeLine(p.chords, p.lay, conv, em), unread = false;
+          if (hasCjkLyrics && !CJK.test(text.replace(/\[[^\]]*\]/g, ''))) { text = p.chords.map(c => '[' + c.name + ']').join('…') + '…'; unread = true; }
+          items.push({ kind: 'lyric', text, unread, ...base }); i++;
+        }
         else items.push({ kind: 'chords', text: l.cls.chords.map(c => '[' + c.name + ']').join(' ') + (l.cls.rep > 1 ? ' ×' + l.cls.rep : ''), ...base });
         continue;
       }
       if (l.cls.type === 'text') {
         const t = cleanText(l.cls.words);
-        if (t) items.push({ kind: 'lyric', text: t, ...base });
+        const letters = [...t].filter(c => CJK.test(c) || /[A-Za-z]/.test(c)).length;
+        const junk = !t || UI.test(t) || letters < 2 || (hasCjkLyrics && !CJK.test(t) && t.length <= 12);
+        if (!junk) items.push({ kind: 'lyric', text: t, ...base });
       }
     }
     items.conv = conv;
@@ -403,6 +450,14 @@
     return 1 - prev[n] / Math.max(m, n);
   }
   SH.similar = similar;
+  /** 2 つの行が同じ行か（スクショの重なりの判定）。歌詞が似ているか、下端の帯などで歌詞が欠けていてもコードの並びが同じなら同じ行とみなす */
+  function sameLine(a, b) {
+    if (similar(a, b) >= 0.75) return true;
+    const ch = t => (t.match(/\[[^\]]*\]/g) || []).join('');
+    const ly = t => t.replace(/\[[^\]]*\]/g, '');
+    const ca = ch(a), cb = ch(b);
+    return ca === cb && (ca.match(/\[/g) || []).length >= 2 && similar(ly(a), ly(b)) >= 0.4;
+  }
 
   // 画面の端からの近さ（上の固定ヘッダーや下の帯で欠けやすい）
   const safety = it => Math.min(it.yRel - 0.12, 0.88 - it.yRel);
@@ -420,7 +475,7 @@
           const A = acc.slice(0, acc.length - dropTail);
           for (let m = Math.min(A.length, items.length - skip); m >= 1; m--) {
             let ok = true;
-            for (let k = 0; k < m && ok; k++) ok = similar(A[A.length - m + k].text, items[skip + k].text) >= 0.75;
+            for (let k = 0; k < m && ok; k++) ok = sameLine(A[A.length - m + k].text, items[skip + k].text);
             if (ok && (m >= 2 || items[skip].text.length >= 6)) { if (!best || m > best.m) best = { m, skip, dropTail }; break; }
           }
         }
@@ -445,7 +500,7 @@
    * 1 文字幅（≒高さ/0.92）の 0.4 倍未満の隙間はつなぎ、0.15 倍未満の点は捨てる
    * @param {Uint8Array|Uint8ClampedArray} gray 1 画素 1 値（0〜255）
    */
-  SH.lineInk = function (gray, W, H, line) {
+  SH.lineInk = function (gray, W, H, line, fine) {
     const b = line.bbox;
     let y0 = b.y0, y1 = b.y1;
     const sy = line.words.flatMap(w => w.symbols || []).filter(s => CJK.test(s.text));
@@ -463,9 +518,32 @@
       if (ink && start < 0) start = x;
       else if (!ink && start >= 0) { runs.push([start, x]); start = -1; }
     }
+    if (fine) return runs; // 文字 1 つずつの区間（つながない）
     const merged = [];
     for (const r of runs) { if (merged.length && r[0] - merged[merged.length - 1][1] < 0.4 * em) merged[merged.length - 1][1] = r[1]; else merged.push(r.slice()); }
     return merged.filter(r => r[1] - r[0] >= 0.15 * em);
+  };
+
+  /** 行の地が暗いか（暗い地に明るい文字＝ヘッダーや色付きボタン）。行の枠の中の画素の中央値で判定する */
+  SH.lineDark = function (gray, W, H, line) {
+    const b = line.bbox, x0 = Math.max(0, Math.floor(b.x0)), x1 = Math.min(W, Math.ceil(b.x1)), y0 = Math.max(0, Math.floor(b.y0)), y1 = Math.min(H, Math.ceil(b.y1));
+    if (x1 <= x0 || y1 <= y0) return false;
+    const hist = new Uint32Array(256); let n = 0;
+    const sx = Math.max(1, Math.floor((x1 - x0) / 200)), sy = Math.max(1, Math.floor((y1 - y0) / 40));
+    for (let y = y0; y < y1; y += sy) for (let x = x0; x < x1; x += sx) { hist[gray[y * W + x]]++; n++; }
+    let acc = 0, med = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc * 2 >= n) { med = v; break; } }
+    return med < 100;
+  };
+
+  /** アプリから 1 ページ分の行に、画像から測った情報（ink・inkFine・dark）を添える */
+  SH.annotate = function (page, gray) {
+    const W = page.W, H = page.H;
+    for (const l of page.lines) {
+      l.dark = SH.lineDark(gray, W, H, l);
+      l.ink = SH.lineInk(gray, W, H, l);
+      l.inkFine = SH.lineInk(gray, W, H, l, true);
+    }
+    return page;
   };
 
   /**
@@ -479,12 +557,19 @@
     const lines = page.lines;
     const hs = lines.filter(l => CJK.test(l.text)).map(l => l.bbox.y1 - l.bbox.y0);
     const hTyp = median(hs) || 40;
+    const cls = lines.map(l => classify(l));
+    const nText = cls.filter(c => c.type === 'text').length, nCjk = lines.filter((l, i) => cls[i].type === 'text' && CJK.test(l.text)).length;
+    const mostlyCjk = nCjk * 2 >= nText && nCjk >= 3;
     const out = [];
     lines.forEach((l, idx) => {
       const t = norm(l.text), h = l.bbox.y1 - l.bbox.y0;
       const cjk = [...t].filter(c => CJK.test(c)).length, latin = (t.match(/[A-Za-z]{2,}/g) || []).length;
-      if (!cjk) return;
-      if (classify(l).type === 'chords') return;
+      if (l.dark || cls[idx].type === 'chords') return;
+      if (!cjk) {
+        // 日本語の歌詞のページで、コード行のすぐ下にあるのに日本語が 1 文字もない行（歌詞がまるごと化けた跡）
+        const below = mostlyCjk && latin > 0 && lines.some((u, j) => cls[j].type === 'chords' && cls[j].strong && l.bbox.y0 - u.bbox.y1 >= -0.3 * hTyp && l.bbox.y0 - u.bbox.y1 < 1.6 * hTyp);
+        if (!below) return;
+      }
       const tall = h > 1.6 * hTyp;
       // 日本語の行に英字を含む語が混ざる（「い5H」など、日本語が化けた跡）
       const mixed = cjk >= 3 && l.words.some(w => !CJK.test(w.text) && /[A-Za-z]/.test(norm(w.text)));
@@ -524,7 +609,8 @@
     const conf = data.confidence != null ? data.confidence : 0;
     // 日本語の文字数が減らず（歌詞を取りこぼさない）、確からしさが上がるか英字の化けが減ったときだけ採用
     const cjkN = t => [...norm(t)].filter(c => CJK.test(c)).length, latinN = t => (norm(t).match(/[A-Za-z]{2,}/g) || []).length;
-    if (!CJK.test(text) || cjkN(text) < cjkN(line.text) - 1) return false;
+    if (!CJK.test(text) || cjkN(text) < cjkN(line.text) - 1 || conf < 60) return false;
+    if (!cjkN(line.text) && cjkN(text) >= 2) { /* 丸ごと化けていた行：採用 */ } else {
     // 日本語の行に混ざった、英字・数字・記号の語（「B®」「HA」「5H」など、日本語が化けた跡）の数
     // （行の端の雑音は別に落とすので、日本語の語にはさまれたものだけを数える）
     const junkN = t => {
@@ -538,6 +624,7 @@
       || (junkN(text) < junkN(line.text) && cjkN(text) >= cjkN(line.text) && conf >= 50)
       || (cjkN(text) > cjkN(line.text) && conf >= oc - 10); // 読み漏らした文字を拾えた
     if (!better) return false;
+    }
     const mv = bb => ({ x0: bb.x0 + rect.x0, x1: bb.x1 + rect.x0, y0: bb.y0 + rect.y0, y1: bb.y1 + rect.y0 });
     line.words = words.map(w => ({ text: w.text, conf: w.confidence, bbox: mv(w.bbox), symbols: (w.symbols || []).map(s => ({ text: s.text, bbox: mv(s.bbox) })) }));
     line.text = text; line.conf = conf;
