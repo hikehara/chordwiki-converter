@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ChordWiki 変換ツール</title>
+<meta name="description" content="コード行＋歌詞行の譜面を ChordWiki の書式（[C]歌詞）に変換するツール">
+<meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17191c" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ChordWiki変換">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<style>
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0}
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+/* layout: single column tool — input above, output below, controls between */
+:root{--bg:#f6f6f3;--surface:#ffffff;--fg:#1f2227;--muted:#62676f;--line:#d6d8d4;--accent:#3a5f8f;--on-accent:#ffffff;
+--ui:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;--mono:"Osaka-Mono",ui-monospace,"SFMono-Regular",Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17191c;--surface:#202328;--fg:#e8e9e6;--muted:#9da2a9;--line:#383c42;--accent:#8db4e3;--on-accent:#111316;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#17191c;--surface:#202328;--fg:#e8e9e6;--muted:#9da2a9;--line:#383c42;--accent:#8db4e3;--on-accent:#111316;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.65 var(--ui);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 48px}
+main{max-width:880px;margin:0 auto;display:grid;gap:16px}
+h1{font-size:22px;margin:0;text-wrap:balance}
+.lead{color:var(--muted);margin:4px 0 0;font-size:13px;max-width:65ch}
+.meta{display:grid;grid-template-columns:2fr 2fr 1fr 1fr;gap:10px}
+@media(max-width:560px){.meta{grid-template-columns:1fr 1fr}}
+.f{display:grid;gap:4px;min-width:0}
+label,.lab{font-size:12px;color:var(--muted);letter-spacing:.04em}
+input[type=text],textarea{width:100%;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+textarea{font:13px/1.6 var(--mono);height:280px;white-space:pre;overflow:auto;resize:vertical}
+input:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.opt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--fg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:inherit;font-weight:700;padding:8px 18px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
+.st{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+ul{font-size:13px;color:var(--muted);margin:0;padding-left:18px;max-width:70ch}
+</style>
+</head>
+<body>
+<main>
+<header><h1>ChordWiki 変換ツール</h1>
+<p class="lead">コード行＋歌詞行の譜面を、ChordWiki の書式（[C]歌詞）に変換します。カポ付きの譜面は原曲キーに移調できます。処理はこのページの中だけで行われ、どこにも送信されません。</p></header>
+<div class="meta">
+<div class="f"><label for="ti">曲名</label><input type="text" id="ti"></div>
+<div class="f"><label for="ar">アーティスト</label><input type="text" id="ar"></div>
+<div class="f"><label for="ke">キー（弾く形）</label><input type="text" id="ke" placeholder="例: G"></div>
+<div class="f"><label for="ca">カポ</label><input type="text" id="ca" inputmode="numeric" placeholder="例: 3"></div>
+</div>
+<label class="opt"><input type="checkbox" id="og" checked> 原曲キーで出力する（カポの数だけ半音上げ、カポ表記は外す）</label>
+<div class="f"><label for="in">元の譜面（コード行のすぐ下に歌詞行）</label><textarea id="in" spellcheck="false"></textarea></div>
+<div class="bar"><button id="go">変換</button><button class="ghost" id="cp">結果をコピー</button><button class="ghost" id="clr">入力をクリア</button><span class="st" id="st"></span></div>
+<div class="f"><label for="out">ChordWiki 用の出力</label><textarea id="out" spellcheck="false"></textarea></div>
+<ul>
+<li>コード位置は文字幅（全角=2・半角=1）で合わせています。元譜面の空白がずれている行は、ChordWiki のプレビューで確認して直してください。</li>
+<li>フラットは半角の b（例: [Bb]）で出力します。ChordWiki 側で ♭ 表示になります。</li>
+<li>「（C D Em G）×4」のような繰り返し表記はそのまま残ります。必要なら {comment:×4} に書き換えてください。</li>
+</ul>
+</main>
+<script>
+function w(ch){const c=ch.codePointAt(0);if(c>=0xff61&&c<=0xff9f)return 1;return c>0xff?2:1;}
+const CH=/^[A-G][#b♯♭]?(maj|min|dim|aug|sus|add|m|M|\d|\+|-|°|ø|\(|\))*(\/[A-G][#b♯♭]?)?$/;
+const MISC=/^[\/|｜()（）×xX＊*\d~〜・.。、適当回繰り返し]+$/;
+function norm(t){return t.normalize('NFKC').replace(/♯/g,'#').replace(/♭/g,'b');}
+function tokens(line){const out=[];let col=0,cur='',start=0;for(const ch of line){if(/\s/.test(ch)){if(cur){out.push({t:cur,col:start});cur='';}}else{if(!cur)start=col;cur+=ch;}col+=w(ch);}if(cur)out.push({t:cur,col:start});return out;}
+function isChordLine(line){const tk=tokens(line);if(!tk.length)return false;let n=0;for(const k of tk){const s=norm(k.t);if(CH.test(s))n++;else if(!MISC.test(s))return false;}return n>0;}
+let T=0;const SH=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],FL=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'],IX={C:0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,F:5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,'A#':10,Bb:10,B:11};
+function tp(n){if(!T)return n;const i=IX[n];return i===undefined?n:FL[(i+T+120)%12];}
+function tc(s){return s.replace(/^([A-G][#b]?)/,(m)=>tp(m)).replace(/\/([A-G][#b]?)$/,(m,r)=>'/'+tp(r));}
+function fmt(k){const s=norm(k.t);return CH.test(s)?'['+tc(s)+']':s;}
+function merge(cl,ly){const tk=tokens(cl);const chars=[...ly.replace(/\s+$/,'')];let out='',col=0,i=0;for(const ch of chars){while(i<tk.length&&tk[i].col<=col){out+=fmt(tk[i]);i++;}out+=ch;col+=w(ch);}while(i<tk.length){out+=fmt(tk[i]);i++;}return out;}
+function convert(text,meta){T=meta.orig?(parseInt(meta.capo)||0):0;if(T){meta.key=meta.key?tc(norm(meta.key)):meta.key;meta.capo='';}const L=text.replace(/\r/g,'').split('\n').map(l=>l.replace(/[ ​]/g,' '));const out=[];
+if(meta.title)out.push('{title:'+meta.title+'}');if(meta.artist)out.push('{subtitle:'+meta.artist+'}');if(meta.key)out.push('{key:'+meta.key+'}');if(meta.capo)out.push('{comment:Capo '+meta.capo+'}');if(out.length)out.push('');
+for(let i=0;i<L.length;i++){const l=L[i];if(!l.trim()){if(out.length&&out[out.length-1]!=='')out.push('');continue;}
+if(isChordLine(l)){const nx=L[i+1];if(nx!==undefined&&nx.trim()&&!isChordLine(nx)){out.push(merge(l,nx));i++;}else out.push(tokens(l).map(fmt).join(' '));}else out.push(l.trim());}
+return out.join('\n').replace(/\n{3,}/g,'\n\n').trim();}
+
+const $=id=>document.getElementById(id);
+const SAMPLE=`（例）この欄に譜面を貼り付けてください
+
+/ C D / Em G /
+
+G         D         C          G
+ここに歌詞が入ります  コードの位置に合わせて
+Em        Bm        C    D    G
+変換されると [G] のように 差し込まれます`;
+const run=()=>{$('out').value=convert($('in').value,{title:$('ti').value.trim(),artist:$('ar').value.trim(),key:$('ke').value.trim(),capo:$('ca').value.trim(),orig:$('og').checked});const c=parseInt($('ca').value)||0;$('st').textContent=$('og').checked&&c?`半音 +${c} で移調しました`:'変換しました';};
+$('go').onclick=run;
+$('cp').onclick=()=>{const v=$('out').value;navigator.clipboard.writeText(v).then(()=>{$('st').textContent='コピーしました';},()=>{$('out').focus();$('out').select();$('st').textContent='選択しました。手動でコピーしてください';});};
+$('clr').onclick=()=>{['ti','ar','ke','ca','in','out'].forEach(i=>$(i).value='');$('st').textContent='';$('in').focus();};
+$('in').value=SAMPLE;$('ke').value='G';$('ca').value='3';run();
+</script>
+<script>
+if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});});}
+</script>
+</body>
+</html>
