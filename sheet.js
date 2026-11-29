@@ -32,7 +32,7 @@
   const norm = s => String(s == null ? '' : s).normalize('NFKC').replace(/♯/g, '#').replace(/♭/g, 'b');
   const CHORD = /^[A-G][#b]?(maj|min|dim|aug|sus|add|omit|M|m|[#b+\-]?\d+|\+|-|°|ø|\(|\)|,)*(\/[A-G][#b]?)?$/;
   const CJK = /[぀-ヿ㐀-鿿豈-﫿ｦ-ﾟ々〆ー]/;
-  const SECTION = /^(intro|verse|pre-?chorus|chorus|bridge|interlude|instrumental|solo|outro|ending|hook|refrain|break|coda|イントロ|前奏|間奏|後奏|アウトロ|エンディング|[A-DＡ-Ｄ]メロ|サビ|大サビ|ラストサビ|落ちサビ|ブリッジ)\s*\d*$/i;
+  const SECTION = /^(intro|verse|pre-?chorus|post-?chorus|chorus|bridge|interlude|instrumental|solo|outro|ending|hook|refrain|break|coda|イントロ|前奏|間奏|後奏|アウトロ|エンディング|[A-DＡ-Ｄ]メロ|サビ|大サビ|ラストサビ|落ちサビ|ブリッジ|バース|ヴァース|プリコーラス|プレコーラス|ポストコーラス|コーラス|インタールード|ギターソロ|ソロ|フック|リフレイン|ブレイク|コーダ)\s*\d*$/i;
   // サイトの UI に出てくる言葉（曲名・歌手と取り違えない）
   const UI = /ログイン|表示|設定|コード譜|ミュージック|ビデオ|ストローク|パターン|楽器|ギター|ウクレレ|ピアノ|ベース|パワーコード|簡単|押さえ|利き|マイコード|編集|機能|スクロール|デザイン|切り替え|作詞|作曲|編曲|検索|メニュー|評価|お気に入り|共有|広告|u-?fret|chords?\s*site|tuning|チューニング/i;
 
@@ -680,15 +680,16 @@
   /** コード行（コード名だけの行）＋歌詞行の形で書かれた行があるか */
   SH.hasChordLines = text => plines(text).some(isChordLine);
 
-  /** 「[Verse 1]」「【サビ】」のような、括弧に入った見出しだけの行なら見出しの名前を返す */
+  /** 「[Verse 1]」「【サビ】」「バース」のような、見出しだけの行（括弧はあってもなくてもよい）なら見出しの名前を返す */
   function sectionOf(line) {
     const m = /^[\[【]\s*([^\]】]+?)\s*[\]】]$/.exec(norm(line).trim());
-    return m && SECTION.test(m[1]) ? m[1] : null;
+    const label = m ? m[1] : norm(line).trim().replace(/[:：]$/, '').trim();
+    return label && SECTION.test(label) ? label : null;
   }
   /**
    * コード行＋歌詞行の譜面を ChordWiki の書式（[C]歌詞）にする。
    * すでに [C]歌詞 の形の行や {title:…} などの行は、そのまま残す（コード行を重ねて差し込まない）。
-   * 括弧に入った見出し（[Verse 1]・[Chorus]・【サビ】など）は、コードと取り違えないよう {comment:…} にする
+   * 見出しだけの行（[Verse 1]・[Chorus]・【サビ】・バース など）は、コードや歌詞と取り違えないよう {comment:…} にする
    */
   SH.fromPlain = function (text) {
     const L = plines(text), out = [];
