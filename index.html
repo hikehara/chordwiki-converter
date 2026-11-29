@@ -19,10 +19,10 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0}
 :root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 /* layout: single column tool — input above, output below, controls between */
-:root{--bg:#f6f6f3;--surface:#ffffff;--fg:#1f2227;--muted:#62676f;--line:#d6d8d4;--accent:#3a5f8f;--on-accent:#ffffff;--warn:#a35a12;--warn-bg:#fbf0e3;--now-bg:#3a5f8f;--now-fg:#ffffff;
+:root{--soft:#e9eef5;--bg:#f6f6f3;--surface:#ffffff;--fg:#1f2227;--muted:#62676f;--line:#d6d8d4;--accent:#3a5f8f;--on-accent:#ffffff;--warn:#a35a12;--warn-bg:#fbf0e3;--now-bg:#3a5f8f;--now-fg:#ffffff;
 --ui:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;--mono:"Osaka-Mono",ui-monospace,"SFMono-Regular",Menlo,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17191c;--surface:#202328;--fg:#e8e9e6;--muted:#9da2a9;--line:#383c42;--accent:#8db4e3;--on-accent:#111316;--warn:#e3a464;--warn-bg:#3a2d1f;--now-bg:#8db4e3;--now-fg:#111316;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#17191c;--surface:#202328;--fg:#e8e9e6;--muted:#9da2a9;--line:#383c42;--accent:#8db4e3;--on-accent:#111316;--warn:#e3a464;--warn-bg:#3a2d1f;--now-bg:#8db4e3;--now-fg:#111316;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17191c;--surface:#202328;--fg:#e8e9e6;--muted:#9da2a9;--line:#383c42;--accent:#8db4e3;--on-accent:#111316;--warn:#e3a464;--warn-bg:#3a2d1f;--now-bg:#8db4e3;--now-fg:#111316;--soft:#233140;color-scheme:dark}}
+:root[data-theme="dark"]{--soft:#233140;--bg:#17191c;--surface:#202328;--fg:#e8e9e6;--muted:#9da2a9;--line:#383c42;--accent:#8db4e3;--on-accent:#111316;--warn:#e3a464;--warn-bg:#3a2d1f;--now-bg:#8db4e3;--now-fg:#111316;color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font:15px/1.65 var(--ui);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 48px}
 main{max-width:880px;margin:0 auto;display:grid;gap:16px}
@@ -55,6 +55,7 @@ ul{font-size:13px;color:var(--muted);margin:0;padding-left:18px;max-width:70ch}
 .fn{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fn.ok{color:var(--fg)}
 textarea.short{height:150px}
+textarea.tall{height:min(70vh,640px)}
 select{width:100%;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
 progress{width:140px;height:8px}
 audio{width:100%}
@@ -77,6 +78,13 @@ audio{width:100%}
 .thumb{position:relative;flex:none}
 .thumb img{display:block;width:60px;height:104px;object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:4px;background:var(--surface)}
 .thumb span{position:absolute;left:4px;top:4px;min-width:18px;text-align:center;font-size:11px;font-weight:700;line-height:18px;border-radius:9px;background:var(--accent);color:var(--on-accent)}
+.lb{display:grid;gap:4px;padding:6px 8px;margin:0 -8px;border-radius:8px;border:1px solid transparent}
+.lb.now{border-color:var(--accent);background:var(--soft)}
+.lb .lt{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.lyr{font:700 16px/1.4 var(--ui);color:var(--fg);overflow-wrap:anywhere;padding-top:2px}
+.lyr ruby{ruby-position:over}
+.lyr rt{font:700 11px/1.2 var(--mono);color:var(--accent);letter-spacing:0}
+.lb .cell{min-height:40px}
 </style>
 </head>
 <body>
@@ -141,7 +149,7 @@ audio{width:100%}
 </div>
 <div class="thumbs" id="sthumbs"></div>
 <div class="bar"><button type="button" id="socr">読み取る</button><progress id="spg" max="1" value="0" hidden></progress><span class="st" id="sst" role="status"></span></div>
-<div class="f"><label for="ssheet">読み取った譜面（読み違いはここで直せます。[?] は読めなかったコード）</label><textarea id="ssheet" spellcheck="false" placeholder="{comment:Verse 1}&#10;[C]まだ[G]見ぬ街の[Am]地図をひらいて[F]"></textarea></div>
+<div class="f"><label for="ssheet">読み取った譜面（読み違いはここで直せます。[?] は読めなかったコード）</label><textarea id="ssheet" class="tall" spellcheck="false" placeholder="{comment:Verse 1}&#10;[C]まだ[G]見ぬ街の[Am]地図をひらいて[F]"></textarea></div>
 <div class="pick">
 <label class="filebtn">音源を選ぶ<input type="file" id="sau" accept="audio/*,.m4a,.mp3,.wav,.aac,.aif,.aiff"></label><span class="fn" id="saun">任意（加えると譜割りを整えます）</span>
 </div>
@@ -153,7 +161,7 @@ audio{width:100%}
 </div>
 <div class="bar"><button type="button" id="sgo">ChordWiki に出力</button><progress id="spg2" max="1" value="0" hidden></progress><span class="st" id="sst2" role="status"></span></div>
 <div class="f" id="sprev" hidden>
-<span class="lab">確認：再生すると今の小節が光ります。小節をタップするとそこから再生します。点線は譜面になく音源から推定した小節です。</span>
+<span class="lab">確認：歌詞と小節を並べて表示します。再生すると今の行と小節が光り、小節をタップするとそこから再生します。点線は譜面になく音源から推定した小節です。</span>
 <audio id="sap" controls preload="metadata"></audio>
 <div class="grid" id="sgrid"></div>
 </div>
@@ -258,39 +266,74 @@ function makeAnalyzer(){
 }
 // 確認用の小節表：再生位置に合わせて光り、タップでその小節から再生
 function makePlayer(prevId,audioId,gridId){
-  const au=q(audioId);let res=null,cells=[],nowIdx=-1,raf=0,url=null;
+  const au=q(audioId);let res=null,cells=[],lineOf=[],nowIdx=-1,nowLine=null,raf=0,url=null;
   function mark(i){
     if(i===nowIdx)return;
     if(cells[nowIdx])cells[nowIdx].classList.remove('now');
     nowIdx=i;
     if(cells[i]){cells[i].classList.add('now');const r=cells[i].getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)cells[i].scrollIntoView({block:'center',behavior:'smooth'});}
+    const ln=lineOf[i]||null;
+    if(ln!==nowLine){if(nowLine)nowLine.classList.remove('now');if(ln)ln.classList.add('now');nowLine=ln;}
   }
   function barAt(t){const bs=res?res.bars:[];let lo=0,hi=bs.length-1,ans=-1;while(lo<=hi){const m=(lo+hi)>>1;if(bs[m].start<=t){ans=m;lo=m+1;}else hi=m-1;}return ans;}
   function loop(){mark(barAt(au.currentTime));raf=requestAnimationFrame(loop);}
   au.addEventListener('play',()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);});
   au.addEventListener('pause',()=>cancelAnimationFrame(raf));
   au.addEventListener('seeked',()=>mark(barAt(au.currentTime)));
+  function cell(r,bi){
+    const b=r.bars[bi],c=document.createElement('button');c.type='button';c.className='cell'+(b.weak?' weak':'')+(b.est?' est':'');
+    const no=document.createElement('span');no.className='no';no.textContent=bi+1;
+    const ch=document.createElement('span');ch.className='ch';ch.textContent=FW.renderBar(b,r.bpb).replace(/[\[\]]/g,'');
+    const sg=(b.suggest||[]).map(s=>s.from+'→'+s.to+'？').join(' ');
+    c.append(no,ch);
+    if(b.weak&&sg){const sp=document.createElement('span');sp.className='sg';sp.textContent=sg;c.appendChild(sp);}
+    c.title=FW.mmss(b.start)+(sg?'　候補：'+sg:'');
+    c.setAttribute('aria-label',`${bi+1}小節目 ${ch.textContent}`+(b.weak?' 要確認':'')+(b.est?' 音源から推定':'')+(sg?' 候補 '+sg:''));
+    c.addEventListener('click',()=>{au.currentTime=b.start;au.play().catch(()=>{});mark(bi);});
+    cells[bi]=c;return c;
+  }
+  function rows(r,list,per,parent){for(let i=0;i<list.length;i+=per){const row=document.createElement('div');row.className='row';row.style.gridTemplateColumns=`repeat(${per},minmax(0,1fr))`;list.slice(i,i+per).forEach(bi=>row.appendChild(cell(r,bi)));parent.appendChild(row);}}
+  function label(text){const lb=document.createElement('p');lb.className='plabel';lb.textContent=text;return lb;}
+  function reset(r){res=r;const g=q(gridId);g.textContent='';cells=[];lineOf=[];nowIdx=-1;nowLine=null;return g;}
   return {
     setFile(f){if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);au.src=url;},
+    // 小節だけ（タブ2）
     draw(r,per){
-      res=r;const g=q(gridId);g.textContent='';cells=[];nowIdx=-1;
+      const g=reset(r);
       FW.layout(r,per).forEach((ln,li)=>{
-        if(li%2===0){const lb=document.createElement('p');lb.className='plabel';lb.textContent=FW.mmss(r.bars[ln.start].start)+'（'+(ln.start+1)+'小節目〜）';g.appendChild(lb);}
-        const row=document.createElement('div');row.className='row';row.style.gridTemplateColumns=`repeat(${per},minmax(0,1fr))`;
-        ln.idx.forEach((bi,k)=>{
-          const b=r.bars[bi],c=document.createElement('button');c.type='button';c.className='cell'+(b.weak?' weak':'')+(b.est?' est':'');
-          const no=document.createElement('span');no.className='no';no.textContent=bi+1;
-          const ch=document.createElement('span');ch.className='ch';ch.textContent=ln.cells[k].replace(/[\[\]]/g,'');
-          const sg=(b.suggest||[]).map(s=>s.from+'→'+s.to+'？').join(' ');
-          c.append(no,ch);
-          if(b.weak&&sg){const sp=document.createElement('span');sp.className='sg';sp.textContent=sg;c.appendChild(sp);}
-          c.title=FW.mmss(b.start)+(sg?'　候補：'+sg:'');
-          c.setAttribute('aria-label',`${bi+1}小節目 ${ch.textContent}`+(b.weak?' 要確認':'')+(b.est?' 音源から推定':'')+(sg?' 候補 '+sg:''));
-          c.addEventListener('click',()=>{au.currentTime=b.start;au.play().catch(()=>{});mark(bi);});
-          row.appendChild(c);cells[bi]=c;
-        });
-        g.appendChild(row);
+        if(li%2===0)g.appendChild(label(FW.mmss(r.bars[ln.start].start)+'（'+(ln.start+1)+'小節目〜）'));
+        rows(r,ln.idx,per,g);
       });
+      q(prevId).hidden=false;
+    },
+    // 歌詞つき（タブ3）：歌詞行ごとに、時刻・歌詞（コードはルビ）・その行の小節
+    drawSheet(r,blocks,per){
+      const g=reset(r);
+      for(const b of blocks){
+        if(b.kind==='section'){g.appendChild(label(b.label+(b.bar!=null?'　'+FW.mmss(r.bars[b.bar].start)+'（'+(b.bar+1)+'小節目〜）':'')));continue;}
+        if(b.kind==='gap'||b.kind==='chords'){
+          if(!b.bars.length)continue;
+          if(b.kind==='gap')g.appendChild(label(b.label));
+          const box=document.createElement('div');box.className='lb';rows(r,b.bars,per,box);g.appendChild(box);
+          b.bars.forEach(bi=>{lineOf[bi]=box;});continue;
+        }
+        if(b.kind!=='lyric')continue;
+        const box=document.createElement('div');box.className='lb';
+        const bars=b.bars.length?b.bars:b.guideBars;
+        if(bars.length){const t=document.createElement('span');t.className='lt';t.textContent=FW.mmss(r.bars[bars[0]].start)+'　'+(bars[0]+1)+'小節目〜';box.appendChild(t);}
+        const ly=document.createElement('div');ly.className='lyr';
+        if(b.lead)ly.appendChild(document.createTextNode(b.lead));
+        for(const s of b.segs){
+          const chars=[...(s.text||'')],rb=document.createElement('ruby');
+          rb.appendChild(document.createTextNode(chars.length?chars[0]:'　'));
+          const rt=document.createElement('rt');rt.textContent=s.chord;rb.appendChild(rt);ly.appendChild(rb);
+          if(chars.length>1)ly.appendChild(document.createTextNode(chars.slice(1).join('')));
+        }
+        box.appendChild(ly);
+        if(bars.length)rows(r,bars,Math.min(per,Math.max(1,bars.length)),box);
+        g.appendChild(box);
+        bars.forEach(bi=>{lineOf[bi]=box;});
+      }
       q(prevId).hidden=false;
     }
   };
@@ -367,15 +410,30 @@ function makePlayer(prevId,audioId,gridId){
     const w0=src.width,h0=src.height;let sc=w0<900?2:1;
     const maxPx=16e6;if(w0*h0*sc*sc>maxPx)sc=Math.sqrt(maxPx/(w0*h0));
     const cv=document.createElement('canvas');cv.width=Math.round(w0*sc);cv.height=Math.round(h0*sc);
-    const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(src,0,0,cv.width,cv.height);
+    const cx=cv.getContext('2d',{willReadFrequently:true});cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';cx.drawImage(src,0,0,cv.width,cv.height);
     const img=cx.getImageData(0,0,cv.width,cv.height),d=img.data;let dark=0;
     for(let i=0;i<d.length;i+=4){const v=Math.min(d[i],d[i+1],d[i+2]);d[i]=v;if(v<128)dark++;}
     const inv=dark>d.length/8,lut=new Uint8ClampedArray(256);
     for(let v=0;v<256;v++){const x=(inv?255-v:v)/255;lut[v]=Math.round(255*x*x);}
     for(let i=0;i<d.length;i+=4){const v=lut[d[i]];d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}
     cx.putImageData(img,0,0);
-    return cv;
+    const gray=new Uint8Array(cv.width*cv.height);for(let i=0,j=0;j<gray.length;i+=4,j++)gray[j]=d[i];
+    return {cv,gray,W:cv.width,H:cv.height};
   }
+  // 化けた歌詞行の読み直し用（日本語のみ・1 行）
+  let worker2=null;
+  async function getWorker2(){
+    if(worker2)return worker2;
+    const abs=p=>new URL(p,location.href).href;
+    worker2=await window.Tesseract.createWorker('jpn',1,{
+      workerPath:abs('vendor/tesseract/worker.min.js'),
+      corePath:abs('vendor/tesseract/'+(simd?'tesseract-core-simd-lstm.wasm.js':'tesseract-core-lstm.wasm.js')),
+      langPath:abs('vendor/tessdata'),gzip:true
+    });
+    await worker2.setParameters({tessedit_pageseg_mode:'7'});
+    return worker2;
+  }
+  function crop(cv,rc){const x0=Math.max(0,Math.round(rc.x0)),y0=Math.max(0,Math.round(rc.y0)),w=Math.max(1,Math.round(rc.x1)-x0),h=Math.max(1,Math.round(rc.y1)-y0);const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(cv,x0,y0,w,h,0,0,w,h);return {c,x0,y0};}
   const flatten=data=>{const lines=[];for(const b of data.blocks||[])for(const p of b.paragraphs)for(const ln of p.lines)lines.push({text:ln.text,conf:ln.confidence,bbox:ln.bbox,words:ln.words.map(w=>({text:w.text,conf:w.confidence,bbox:w.bbox,symbols:(w.symbols||[]).map(s=>({text:s.text,bbox:s.bbox}))}))});return {lines};};
 
   q('socr').addEventListener('click',async()=>{
@@ -391,14 +449,28 @@ function makePlayer(prevId,audioId,gridId){
       const pages=[];
       for(cur=0;cur<imgs.length;cur++){
         status(`読み取っています… ${cur+1}/${imgs.length} 枚`);
-        const cv=await prepImage(imgs[cur]);
-        const r=await w.recognize(cv,{},{blocks:true});
-        pages.push(flatten(r.data));
+        const pi=await prepImage(imgs[cur]);
+        const r=await w.recognize(pi.cv,{},{blocks:true});
+        const page=flatten(r.data);page.W=pi.W;page.H=pi.H;
+        const inkOf=l=>SH.lineInk(pi.gray,pi.W,pi.H,l);
+        // 日本語の中に英字が混ざる・確からしさが低い・ボタンが重なった歌詞行は、日本語のみ・1 行で読み直す
+        const targets=SH.retryTargets(page,inkOf);
+        if(targets.length){
+          status(`読み直しています… ${cur+1}/${imgs.length} 枚（${targets.length} 行）`);
+          const w2=await getWorker2();
+          for(const t of targets){const cp=crop(pi.cv,t.rect);const rr=await w2.recognize(cp.c,{},{blocks:true});const before=page.lines[t.index].text;const ok=SH.applyRetry(page.lines[t.index],rr.data,{x0:cp.x0,y0:cp.y0});(window.__cwRetry=window.__cwRetry||[]).push({page:cur,before,after:rr.data.text,conf:rr.data.confidence,ok});}
+        }
+        // 画像から測った文字のまとまり（コードの位置合わせに使う）
+        for(const l of page.lines)l.ink=inkOf(l);
+        pages.push(page);
       }
       const out=SH.fromOcr(pages);
+      window.__cwOcr=pages; // 調査用（画面には出さない）
       q('ssheet').value=out.text;
-      const lyr=out.items.filter(i=>i.kind==='lyric').length,unk=(out.text.match(/\[\?\]/g)||[]).length;
-      status(`読み取りました：${lyr} 行`+(unk?`・読めなかったコード ${unk} 個（[?]）`:'')+'。読み違いは下の欄で直せます');
+      const lyr=out.items.filter(i=>i.kind==='lyric'&&/[\u3040-\u9fffA-Za-z]/.test(i.text.replace(/\[[^\]]*\]/g,''))).length;
+      const nch=(out.text.match(/\[[^\]]+\]/g)||[]).length,unk=(out.text.match(/\[\?\]/g)||[]).length;
+      status(`読み取りました：歌詞 ${lyr} 行・コード ${nch} 個`+(unk?`（読めなかったコード ${unk} 個は [?]）`:'')+'。読み違いは下の欄で直せます');
+      q('ssheet').scrollTop=0;
     }catch(err){console.error(err);status('読み取れませんでした：'+(err&&err.message||err));}
     finally{btn.disabled=false;pg.hidden=true;onLog=()=>{};}
   });
@@ -416,7 +488,7 @@ function makePlayer(prevId,audioId,gridId){
       const sh=FW.detectShift(an,names,sheet.meta.capo);
       const res=FW.align(an,sheet,{beatsPerBar:+q('sbp').value,grid:q('sgr').value,gaps:sheet.gaps,shift:sh.shift});
       q('sout').value=FW.toChordWikiSheet(res,sheet,{perLine:4,barGuide:q('sgd').value==='on'});
-      P.draw(res,4);
+      P.drawSheet(res,FW.sheetBlocks(res,sheet).blocks,4);
       const weak=res.bars.filter(b=>b.weak).length,est=res.bars.filter(b=>b.runs.some(r=>r.gap)).length;
       status2(`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(est?`・譜面にない部分 ${est} 小節を補完`:'')+(sh.shift?`・譜面は半音${sh.shift}つ低い形（カポ${sh.shift}相当）`:'')+(weak?`・要確認 ${weak} 小節`:''));
     }catch(err){console.error(err);status2(audioErr(err));}

@@ -1,4 +1,4 @@
-const CACHE = 'chordwiki-converter-v4';
+const CACHE = 'chordwiki-converter-v5';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fuwari.js', './sheet.js'];
 
 self.addEventListener('install', (e) => {
