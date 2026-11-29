@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ChordWiki 変換ツール</title>
-<meta name="description" content="コード行＋歌詞行の譜面を ChordWiki の書式（[C]歌詞）に変換するツール">
+<meta name="description" content="テキスト・PDF・スクショ・音源から、ChordWiki の書式（[C]歌詞）の譜面を作るツール">
 <meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17191c" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,7 +18,7 @@
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0}
 :root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-/* layout: single column tool — input above, output below, controls between */
+/* layout: single column tool — materials, sheet, settings, convert, output */
 :root{--soft:#e9eef5;--bg:#f6f6f3;--surface:#ffffff;--fg:#1f2227;--muted:#62676f;--line:#d6d8d4;--accent:#3a5f8f;--on-accent:#ffffff;--warn:#a35a12;--warn-bg:#fbf0e3;--now-bg:#3a5f8f;--now-fg:#ffffff;
 --ui:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;--mono:"Osaka-Mono",ui-monospace,"SFMono-Regular",Menlo,monospace}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17191c;--surface:#202328;--fg:#e8e9e6;--muted:#9da2a9;--line:#383c42;--accent:#8db4e3;--on-accent:#111316;--warn:#e3a464;--warn-bg:#3a2d1f;--now-bg:#8db4e3;--now-fg:#111316;--soft:#233140;color-scheme:dark}}
@@ -41,21 +41,29 @@ button{font:inherit;font-weight:700;padding:8px 18px;border-radius:6px;border:1p
 button.ghost{background:transparent;color:var(--accent)}
 .st{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 ul{font-size:13px;color:var(--muted);margin:0;padding-left:18px;max-width:70ch}
-/* タブ */
-.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);overflow-x:auto}
-.tabs button{background:transparent;color:var(--muted);border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 12px;margin-bottom:-1px;white-space:nowrap}
-.tabs button[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
-.panel{display:grid;gap:16px;min-width:0}
-.panel[hidden]{display:none}
-/* 譜割りタブ */
-.pick{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 12px;align-items:center}
+/* 1 画面：材料 → 譜面 → 設定 → 変換 → 出力 */
+section{display:grid;gap:12px;min-width:0}
+h2{font-size:15px;margin:8px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+h2 small{font-weight:400;font-size:12px;color:var(--muted);margin-left:6px}
+[hidden]{display:none!important}
+.pick{display:grid;gap:12px}
+/* 材料 1 つぶん：ボタン・選んだファイルの名前・「外す」。狭い画面では名前を下の段に回す */
+.pk{display:grid;grid-template-columns:minmax(12em,auto) minmax(0,1fr) auto;gap:6px 12px;align-items:center}
+@media(max-width:560px){.pk{grid-template-columns:minmax(0,1fr) auto}.pk .filebtn{grid-area:1/1}.pk .x{grid-area:1/2}.pk .fn{grid-area:2/1/3/-1;white-space:normal;overflow-wrap:anywhere}}
+button.x{font-weight:400;font-size:13px;padding:6px 12px;min-height:44px;background:transparent;color:var(--muted);border-color:var(--line)}
+button.big{min-height:48px;padding:10px 26px;font-size:16px}
+button:disabled{opacity:.55;cursor:default}
+details{border:1px solid var(--line);border-radius:6px;padding:8px 12px;background:var(--surface)}
+summary{cursor:pointer;font-size:14px;min-height:28px}
+details[open] summary{margin-bottom:10px}
+textarea.sheet{height:112px}
+textarea.sheet.filled{height:min(60vh,520px)}
+.go{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));z-index:2}
 .filebtn{position:relative;display:inline-flex;align-items:center;justify-content:center;font-weight:700;padding:8px 16px;border-radius:6px;border:1px solid var(--accent);color:var(--accent);background:transparent;min-height:44px;cursor:pointer}
 .filebtn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .filebtn:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .fn{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fn.ok{color:var(--fg)}
-textarea.short{height:150px}
-textarea.tall{height:min(70vh,640px)}
 select{width:100%;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
 progress{width:140px;height:8px}
 audio{width:100%}
@@ -92,130 +100,74 @@ audio{width:100%}
 </head>
 <body>
 <main>
-<header><h1>ChordWiki 変換ツール</h1><p class="ver" id="ver">版 7（2026-11-29）</p></header>
-<nav class="tabs" role="tablist" aria-label="機能">
-<button type="button" role="tab" id="tab1" aria-controls="p1" aria-selected="true">譜面を変換</button>
-<button type="button" role="tab" id="tab2" aria-controls="p2" aria-selected="false" tabindex="-1">音源から譜割り</button>
-<button type="button" role="tab" id="tab3" aria-controls="p3" aria-selected="false" tabindex="-1">スクショから</button>
-</nav>
-<section class="panel" id="p1" role="tabpanel" aria-labelledby="tab1">
-<p class="lead">コード行＋歌詞行の譜面を、ChordWiki の書式（[C]歌詞）に変換します。カポ付きの譜面は原曲キーに移調できます。処理はこのページの中だけで行われ、どこにも送信されません。</p>
+<header><h1>ChordWiki 変換ツール</h1><p class="ver" id="ver">版 8（2026-11-29）</p>
+<p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
+
+<section aria-labelledby="h1s">
+<h2 id="h1s">1. 材料を選ぶ<small>あるものだけで構いません</small></h2>
+<div class="pick">
+<div class="pk"><label class="filebtn">テキスト・PDF を選ぶ<input type="file" id="fdoc" accept=".txt,.text,.md,.cho,.crd,.chopro,.pro,.pdf,text/plain,application/pdf" multiple></label><span class="fn" id="fdocn">未選択（コードと歌詞のテキスト・PDF。複数可）</span><button type="button" class="x" id="fdocx" hidden aria-label="テキスト・PDF を外す">外す</button></div>
+<div class="pk"><label class="filebtn">スクショを選ぶ<input type="file" id="fimg" accept="image/*" multiple></label><span class="fn" id="fimgn">未選択（複数可。上から順に選んでください）</span><button type="button" class="x" id="fimgx" hidden aria-label="スクショを外す">外す</button></div>
+<div class="thumbs" id="thumbs"></div>
+<div class="pk"><label class="filebtn">音源を選ぶ<input type="file" id="faud" accept="audio/*,.m4a,.mp3,.wav,.aac,.aif,.aiff"></label><span class="fn" id="faudn">未選択（m4a・mp3・wav。加えると譜割りを整えます）</span><button type="button" class="x" id="faudx" hidden aria-label="音源を外す">外す</button></div>
+</div>
+</section>
+
+<section aria-labelledby="h2s">
+<h2 id="h2s">2. 譜面<small>読み取った内容がここに入ります。貼り付けや修正もできます</small></h2>
+<div class="f"><label for="sheet">譜面（[C]歌詞 の形、またはコード行のすぐ下に歌詞行。[?] は読めなかったコード）</label><textarea id="sheet" class="sheet" spellcheck="false" placeholder="材料を選んで「ChordWiki に変換」を押すと、読み取った譜面がここに入ります。&#10;ここに直接貼り付けても変換できます。&#10;&#10;G         D         C&#10;ここに歌詞が入ります  コードの位置に"></textarea></div>
+<p class="diag" id="rst" role="status"></p>
+</section>
+
+<section aria-labelledby="h3s">
+<h2 id="h3s">3. 設定<small>空欄のままでも変換できます</small></h2>
 <div class="meta">
 <div class="f"><label for="ti">曲名</label><input type="text" id="ti"></div>
 <div class="f"><label for="ar">アーティスト</label><input type="text" id="ar"></div>
 <div class="f"><label for="ke">キー（弾く形）</label><input type="text" id="ke" placeholder="例: G"></div>
 <div class="f"><label for="ca">カポ</label><input type="text" id="ca" inputmode="numeric" placeholder="例: 3"></div>
 </div>
-<label class="opt"><input type="checkbox" id="og" checked> 原曲キーで出力する（カポの数だけ半音上げ、カポ表記は外す）</label>
-<div class="f"><label for="in">元の譜面（コード行のすぐ下に歌詞行）</label><textarea id="in" spellcheck="false"></textarea></div>
-<div class="bar"><button id="go">変換</button><button class="ghost" id="cp">結果をコピー</button><button class="ghost" id="clr">入力をクリア</button><span class="st" id="st"></span></div>
-<div class="f"><label for="out">ChordWiki 用の出力</label><textarea id="out" spellcheck="false"></textarea></div>
-<ul>
-<li>コード位置は文字幅（全角=2・半角=1）で合わせています。元譜面の空白がずれている行は、ChordWiki のプレビューで確認して直してください。</li>
-<li>フラットは半角の b（例: [Bb]、[Bm7b5]）で出力します。元譜面の ♭5 も b5 も同じく [Bm7b5] になり、ChordWiki 側で ♭ 表示になります。</li>
-<li>「（C D Em G）×4」のような繰り返し表記はそのまま残ります。必要なら {comment:×4} に書き換えてください。</li>
-</ul>
-</section>
-<section class="panel" id="p2" role="tabpanel" aria-labelledby="tab2" hidden>
-<p class="lead">音源（m4a など）と、コード付きのテキスト（{comment:0:09} のような時刻入り）から拍と小節を解析し、コードを小節ごとに割り付けた ChordWiki の譜面を作ります。iPhone では「ファイル」アプリ（iCloud Drive）から選べます。音源はこの端末の中だけで処理され、どこにも送信されません。</p>
-<div class="pick">
-<label class="filebtn">音源を選ぶ<input type="file" id="fa" accept="audio/*,.m4a,.mp3,.wav,.aac,.aif,.aiff"></label><span class="fn" id="fan">未選択（m4a・mp3・wav）</span>
-<label class="filebtn">コード表を選ぶ<input type="file" id="ft" accept=".txt,text/plain"></label><span class="fn" id="ftn">未選択（.txt）</span>
-</div>
-<div class="f"><label for="fx">コード表（読み込んだ内容。貼り付けや修正もできます）</label><textarea id="fx" class="short" spellcheck="false" placeholder="{comment:0:00}&#10;[C]　[G]　[Am]　[F]"></textarea></div>
+<label class="opt"><input type="checkbox" id="og"> 原曲キーで出力する（カポの数だけ半音上げ、カポ表記は外す）</label>
+<details id="adv">
+<summary>音源を使うときの設定（拍子・テンポなど）</summary>
 <div class="meta">
-<div class="f"><label for="fbp">拍子</label><select id="fbp"><option value="4">4/4</option><option value="3">3/4</option></select></div>
-<div class="f"><label for="fgr">コードの変わり目</label><select id="fgr"><option value="half">2拍単位にそろえる</option><option value="beat">1拍単位も残す</option></select></div>
-<div class="f"><label for="fpl">1行の小節数</label><select id="fpl"><option value="4">4</option><option value="2">2</option><option value="8">8</option></select></div>
-<div class="f"><label for="fbpm">テンポ（BPM）</label><input type="text" id="fbpm" inputmode="decimal" placeholder="自動"></div>
-<div class="f"><label for="fhd">8小節ごとの見出し</label><select id="fhd"><option value="none">なし</option><option value="bar">小節番号</option><option value="time">時刻と小節番号</option></select></div>
+<div class="f"><label for="bp">拍子</label><select id="bp"><option value="4">4/4</option><option value="3">3/4</option></select></div>
+<div class="f"><label for="gr">コードの変わり目</label><select id="gr"><option value="half">2拍単位にそろえる</option><option value="beat">1拍単位も残す</option></select></div>
+<div class="f"><label for="bpm">テンポ（BPM）</label><input type="text" id="bpm" inputmode="decimal" placeholder="自動"></div>
+<div class="f"><label for="gd">歌詞行の小節線</label><select id="gd"><option value="none">入れない</option><option value="inline">小節の頭に | を入れる</option></select></div>
+<div class="f"><label for="pl">1行の小節数</label><select id="pl"><option value="4">4</option><option value="2">2</option><option value="8">8</option></select></div>
+<div class="f"><label for="hd">8小節ごとの見出し（歌詞のない時刻入りのコード表）</label><select id="hd"><option value="none">なし</option><option value="bar">小節番号</option><option value="time">時刻と小節番号</option></select></div>
 </div>
-<div class="bar"><button type="button" id="fgo">譜割りする</button><progress id="fpg" max="1" value="0" hidden></progress><span class="st" id="fst" role="status"></span></div>
-<div class="f" id="fprev" hidden>
-<span class="lab">確認：再生すると今の小節が光ります。小節をタップするとそこから再生します。</span>
-<audio id="fau" controls preload="metadata"></audio>
-<div class="grid" id="fgrid"></div>
+</details>
+</section>
+
+<div class="bar go"><button type="button" class="big" id="go">ChordWiki に変換</button><progress id="pg" max="1" value="0" hidden></progress><span class="st" id="st" role="status"></span></div>
+
+<section aria-labelledby="h4s">
+<h2 id="h4s">4. ChordWiki 用の出力</h2>
+<div class="f" id="prev" hidden>
+<span class="lab">確認：再生すると今の行と小節が光ります。小節をタップするとそこから再生します。点線は譜面になく音源から推定した小節です。</span>
+<audio id="au" controls preload="metadata"></audio>
+<div class="grid" id="grid"></div>
 </div>
-<div class="f"><label for="fout">ChordWiki 用の出力</label><textarea id="fout" spellcheck="false"></textarea></div>
-<div class="bar"><button type="button" class="ghost" id="fcp">結果をコピー</button><button type="button" class="ghost" id="fsv">ファイルに保存</button><span class="st" id="fst2" role="status"></span></div>
+<div class="f"><label for="out">ChordWiki に貼り付ける譜面</label><textarea id="out" spellcheck="false"></textarea></div>
+<div class="bar"><button type="button" class="ghost" id="cp">結果をコピー</button><button type="button" class="ghost" id="sv">ファイルに保存</button><button type="button" class="ghost" id="clr">すべてクリア</button><span class="st" id="st2" role="status"></span></div>
+</section>
+
 <ul>
-<li>テキストのコード名はそのまま使い、置く位置（何小節目の何拍目か）だけを音源から決めます。</li>
-<li>変わり目は標準で 2 拍単位（1 拍目か 3 拍目）にそろえます。8 分音符ぶん前に食うコードは、次の拍に寄せて書きます。</li>
-<li>出力は ChordWiki に貼れる譜面だけです。テンポや「要確認」の小節は出力には書かず、この画面の確認欄に表示します。</li>
-<li>「要確認」の小節は、音とコードの一致が弱いところです。添えた候補（例：F→Am7？）は音から見た推定なので、耳で確かめて直してください。</li>
+<li>材料は、あるものだけで構いません。テキスト・PDF・スクショのどれか 1 つ（または貼り付け）で譜面になり、音源を加えると小節の区切りを整えます。</li>
+<li>複数の材料を選ぶと、テキスト・PDF → スクショの順につなぎます。同じ曲の内容が重なっているときは 1 回分にまとめ、コードが多く書かれているほうの行を使います。</li>
+<li>読み違いや位置のずれは「2. 譜面」の欄で直して、もう一度「ChordWiki に変換」を押してください（材料を選び直さないかぎり、読み取りはやり直しません）。</li>
+<li>テキストは、[C]歌詞 の形でも、コード行のすぐ下に歌詞行を書いた形でも読めます。コード行の位置は文字幅（全角=2・半角=1）で合わせます。</li>
+<li>PDF は、文字が入っているものは文字と位置をそのまま使います。スキャンした PDF（画像だけ）は、スクショと同じ方法で読み取ります。</li>
+<li>スクショと、スキャンした PDF の読み取りは、初回だけ約13MBの部品を読み込みます（2回目からはオフラインでも動きます）。スクロールして撮った複数枚の重なりは、自動で1回分にまとめます。</li>
+<li>音源を加えると、コードだけの行（イントロなど）を小節に割って書き（例：| [C] | [G] | [Am] [F] |）、譜面にないイントロ・間奏・アウトロを音から推定して差し込みます。「×2」は展開し、[?] は音から推定したコードで埋めます。歌詞行のコードは譜面のままです。</li>
+<li>時刻（{comment:0:09} など）が書いてある譜面は、時刻を置く位置の目安に使います。歌詞のない時刻入りのコード表は、1 行 4 小節の小節表にします。</li>
+<li>カポ付きの形で書かれた譜面は、実際の音とのずれ（半音いくつ）を自動で見つけて {comment:Capo n} を添えます。「原曲キーで出力する」を選ぶと、その数だけ半音上げた名前（フラット表記）で書きます。</li>
+<li>出力は ChordWiki に貼れる譜面だけです。時刻・小節番号・テンポ・「要確認」の一覧は出力には書かず、この画面の確認欄に表示します。「要確認」の小節に添えた候補（例：F→Am7？）は音から見た推定なので、耳で確かめて直してください。</li>
 <li>小節の数が倍や半分に見えるときは、テンポ欄に数字を入れてやり直してください。</li>
-<li>歌詞は出力しません（コード表に歌詞があっても、コードだけを使います）。</li>
 </ul>
-</section>
-<section class="panel" id="p3" role="tabpanel" aria-labelledby="tab3" hidden>
-<p class="lead">コード譜サイト（Ultimate Guitar・U-FRET など）のスクショから、歌詞つきの ChordWiki 譜面を作ります。音源（m4a など）を加えると、拍と小節を解析して譜割りを整えます。画像も音源もこの端末の中だけで処理され、どこにも送信されません。</p>
-<div class="pick">
-<label class="filebtn">スクショを選ぶ<input type="file" id="sim" accept="image/*" multiple></label><span class="fn" id="simn">未選択（複数可。上から順に選んでください）</span>
-</div>
-<div class="thumbs" id="sthumbs"></div>
-<div class="bar"><button type="button" id="socr">読み取る</button><progress id="spg" max="1" value="0" hidden></progress><span class="st" id="sst" role="status"></span></div>
-<div class="f"><label for="ssheet">読み取った譜面（読み違いはここで直せます。[?] は読めなかったコード）</label><textarea id="ssheet" class="tall" spellcheck="false" placeholder="{comment:Verse 1}&#10;[C]まだ[G]見ぬ街の[Am]地図をひらいて[F]"></textarea></div>
-<div class="pick">
-<label class="filebtn">音源を選ぶ<input type="file" id="sau" accept="audio/*,.m4a,.mp3,.wav,.aac,.aif,.aiff"></label><span class="fn" id="saun">任意（加えると譜割りを整えます）</span>
-</div>
-<div class="meta">
-<div class="f"><label for="sbp">拍子</label><select id="sbp"><option value="4">4/4</option><option value="3">3/4</option></select></div>
-<div class="f"><label for="sgr">コードの変わり目</label><select id="sgr"><option value="half">2拍単位にそろえる</option><option value="beat">1拍単位も残す</option></select></div>
-<div class="f"><label for="sgd">歌詞行の小節線</label><select id="sgd"><option value="none">入れない</option><option value="inline">小節の頭に | を入れる</option></select></div>
-<div class="f"><label for="sbpm">テンポ（BPM）</label><input type="text" id="sbpm" inputmode="decimal" placeholder="自動"></div>
-</div>
-<div class="bar"><button type="button" id="sgo">ChordWiki に出力</button><progress id="spg2" max="1" value="0" hidden></progress><span class="st" id="sst2" role="status"></span></div>
-<div class="f" id="sprev" hidden>
-<span class="lab">確認：歌詞と小節を並べて表示します。再生すると今の行と小節が光り、小節をタップするとそこから再生します。点線は譜面になく音源から推定した小節です。</span>
-<audio id="sap" controls preload="metadata"></audio>
-<div class="grid" id="sgrid"></div>
-</div>
-<div class="f"><label for="sout">ChordWiki 用の出力</label><textarea id="sout" spellcheck="false"></textarea></div>
-<div class="bar"><button type="button" class="ghost" id="scp">結果をコピー</button><button type="button" class="ghost" id="ssv">ファイルに保存</button><span class="st" id="sst3" role="status"></span></div>
-<ul>
-<li>読み取りは、初回だけ約13MBの部品を読み込みます（2回目からはオフラインでも動きます）。</li>
-<li>コードは、歌詞の文字の上にある位置から差し込みます。読み違いや位置のずれは、出力する前に上の欄で直してください。スクロールして撮った複数枚の重なりは、自動で1回分にまとめます。</li>
-<li>出力は ChordWiki に貼れる譜面だけです（曲名・歌詞とコード）。時刻・小節番号・テンポ・「要確認」の一覧は出力には書かず、この画面の確認欄に表示します。</li>
-<li>音源を加えると、コードだけの行（イントロなど）を小節に割って書き（例：| [C] | [G] | [Am] [F] |）、譜面にないイントロ・間奏・アウトロを音から推定して差し込みます。「×2」は展開します。歌詞行のコードは譜面のままです。</li>
-<li>譜面でない画面（設定画面など）のスクショが混ざっていても、曲名を拾うだけで本文には使いません。</li>
-<li>カポ付きの形で書かれた譜面は、実際の音とのずれ（半音いくつ）を自動で見つけます。コード名は譜面のまま出力します。</li>
-<li>読めなかったコード [?] は、音源があれば音から推定して埋めます。</li>
-</ul>
-</section>
 </main>
-<script>
-function w(ch){const c=ch.codePointAt(0);if(c>=0xff61&&c<=0xff9f)return 1;return c>0xff?2:1;}
-const CH=/^[A-G][#b♯♭]?(maj|min|dim|aug|sus|add|m|M|[#b♯♭]\d+|\d|\+|-|°|ø|\(|\))*(\/[A-G][#b♯♭]?)?$/;
-const MISC=/^[\/|｜()（）×xX＊*\d~〜・.。、適当回繰り返し]+$/;
-function norm(t){return t.normalize('NFKC').replace(/♯/g,'#').replace(/♭/g,'b');}
-function tokens(line){const out=[];let col=0,cur='',start=0;for(const ch of line){if(/\s/.test(ch)){if(cur){out.push({t:cur,col:start});cur='';}}else{if(!cur)start=col;cur+=ch;}col+=w(ch);}if(cur)out.push({t:cur,col:start});return out;}
-function isChordLine(line){const tk=tokens(line);if(!tk.length)return false;let n=0;for(const k of tk){const s=norm(k.t);if(CH.test(s))n++;else if(!MISC.test(s))return false;}return n>0;}
-let T=0;const SH=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],FL=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'],IX={C:0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,F:5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,'A#':10,Bb:10,B:11};
-function tp(n){if(!T)return n;const i=IX[n];return i===undefined?n:FL[(i+T+120)%12];}
-function tc(s){return s.replace(/^([A-G][#b]?)/,(m)=>tp(m)).replace(/\/([A-G][#b]?)$/,(m,r)=>'/'+tp(r));}
-function fmt(k){const s=norm(k.t);return CH.test(s)?'['+tc(s)+']':s;}
-function merge(cl,ly){const tk=tokens(cl);const chars=[...ly.replace(/\s+$/,'')];let out='',col=0,i=0;for(const ch of chars){while(i<tk.length&&tk[i].col<=col){out+=fmt(tk[i]);i++;}out+=ch;col+=w(ch);}while(i<tk.length){out+=fmt(tk[i]);i++;}return out;}
-function convert(text,meta){T=meta.orig?(parseInt(meta.capo)||0):0;if(T){meta.key=meta.key?tc(norm(meta.key)):meta.key;meta.capo='';}const L=text.replace(/\r/g,'').split('\n').map(l=>l.replace(/[ ​]/g,' '));const out=[];
-if(meta.title)out.push('{title:'+meta.title+'}');if(meta.artist)out.push('{subtitle:'+meta.artist+'}');if(meta.key)out.push('{key:'+meta.key+'}');if(meta.capo)out.push('{comment:Capo '+meta.capo+'}');if(out.length)out.push('');
-for(let i=0;i<L.length;i++){const l=L[i];if(!l.trim()){if(out.length&&out[out.length-1]!=='')out.push('');continue;}
-if(isChordLine(l)){const nx=L[i+1];if(nx!==undefined&&nx.trim()&&!isChordLine(nx)){out.push(merge(l,nx));i++;}else out.push(tokens(l).map(fmt).join(' '));}else out.push(l.trim());}
-return out.join('\n').replace(/\n{3,}/g,'\n\n').trim();}
-
-const $=id=>document.getElementById(id);
-const SAMPLE=`（例）この欄に譜面を貼り付けてください
-
-/ C D / Em G /
-
-G         D         C          G
-ここに歌詞が入ります  コードの位置に合わせて
-Em        Bm        C    D    G
-変換されると [G] のように 差し込まれます`;
-const run=()=>{$('out').value=convert($('in').value,{title:$('ti').value.trim(),artist:$('ar').value.trim(),key:$('ke').value.trim(),capo:$('ca').value.trim(),orig:$('og').checked});const c=parseInt($('ca').value)||0;$('st').textContent=$('og').checked&&c?`半音 +${c} で移調しました`:'変換しました';};
-$('go').onclick=run;
-$('cp').onclick=()=>{const v=$('out').value;navigator.clipboard.writeText(v).then(()=>{$('st').textContent='コピーしました';},()=>{$('out').focus();$('out').select();$('st').textContent='選択しました。手動でコピーしてください';});};
-$('clr').onclick=()=>{['ti','ar','ke','ca','in','out'].forEach(i=>$(i).value='');$('st').textContent='';$('in').focus();};
-$('in').value=SAMPLE;$('ke').value='G';$('ca').value='3';run();
-</script>
 <script src="fuwari.js"></script>
 <script src="sheet.js"></script>
 <script>
@@ -223,40 +175,28 @@ $('in').value=SAMPLE;$('ke').value='G';$('ca').value='3';run();
 'use strict';
 const q=id=>document.getElementById(id);
 const FW=window.Fuwari,SH=window.Sheet;
-
-// ---- タブ
-const tabs=[...document.querySelectorAll('.tabs [role=tab]')],panels=tabs.map(t=>q(t.getAttribute('aria-controls')));
-function show(i,focus){tabs.forEach((t,k)=>{const on=k===i;t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;panels[k].hidden=!on;});if(focus)tabs[i].focus();try{localStorage.setItem('cw-tab',String(i));}catch(e){}}
-tabs.forEach((t,i)=>{t.addEventListener('click',()=>show(i));t.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show((i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length,true);}});});
-try{const s=+localStorage.getItem('cw-tab');if(s>0&&s<tabs.length)show(s);}catch(e){}
+const abs=p=>new URL(p,location.href).href;
 
 // ---- 共通の部品
 const readBuf=f=>f.arrayBuffer?f.arrayBuffer():new Promise((ok,ng)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>ng(r.error);r.readAsArrayBuffer(f);});
 function decodeText(buf){try{return new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch(e){try{return new TextDecoder('shift_jis').decode(buf);}catch(e2){return new TextDecoder().decode(buf);}}}
+class UserError extends Error{} // そのまま画面に出してよい文言のエラー
 async function decodeAudio(f){
   const buf=await readBuf(f);
   const AC=window.AudioContext||window.webkitAudioContext;
-  if(!AC)throw new Error('このブラウザは音声の解析に対応していません');
+  if(!AC)throw new UserError('このブラウザは音声の解析に対応していません');
   const ctx=new AC();
   try{
-    const ab=await new Promise((ok,ng)=>{const p=ctx.decodeAudioData(buf,ok,ng);if(p&&p.catch)p.catch(ng);});
+    let ab;
+    try{ab=await new Promise((ok,ng)=>{const p=ctx.decodeAudioData(buf,ok,ng);if(p&&p.catch)p.catch(ng);});}
+    catch(e){console.error(e);throw new UserError('この音源は読み込めませんでした（m4a・mp3・wav に対応しています）');}
     const n=ab.length,ch=ab.numberOfChannels,x=new Float32Array(n);
     for(let c=0;c<ch;c++){const d=ab.getChannelData(c);for(let i=0;i<n;i++)x[i]+=d[i]/ch;}
     return {x,sr:ab.sampleRate};
   }finally{if(ctx.close)ctx.close().catch(()=>{});}
 }
-const audioErr=err=>/decode|Decoding|EncodingError|null/i.test(String(err&&err.message||err))?'この音源は読み込めませんでした（m4a・mp3・wav に対応しています）':'うまくいきませんでした：'+(err&&err.message||err);
+const errText=err=>err instanceof UserError?err.message:'うまくいきませんでした：'+(err&&err.message||err);
 const bpmOf=id=>{const v=parseFloat(String(q(id).value).normalize('NFKC'));return v>30&&v<300?v:null;};
-function pickFile(inputId,nameId,onFile){q(inputId).addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(!f)return;q(nameId).textContent=f.name;q(nameId).classList.add('ok');onFile(f);});}
-function copier(btnId,outId,stId){q(btnId).addEventListener('click',()=>{const v=q(outId).value;if(!v){q(stId).textContent='まだ出力がありません';return;}navigator.clipboard.writeText(v).then(()=>q(stId).textContent='コピーしました',()=>{q(outId).focus();q(outId).select();q(stId).textContent='選択しました。手動でコピーしてください';});});}
-function saver(btnId,outId,stId,titleOf){q(btnId).addEventListener('click',async()=>{
-  const v=q(outId).value;if(!v){q(stId).textContent='まだ出力がありません';return;}
-  const base=(titleOf()||'譜割り').replace(/[\\/:*?"<>|]/g,'_');
-  const name=base+'_ChordWiki.txt',file=new File([v],name,{type:'text/plain'});
-  // iPhone は共有シートの「"ファイル"に保存」から iCloud Drive に置ける
-  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});q(stId).textContent='保存先を選んでください';return;}catch(e){if(e&&e.name==='AbortError')return;}}
-  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);q(stId).textContent='ダウンロードしました';
-});}
 // 音源の解析は、同じ音源・同じテンポ指定なら使い回す
 function makeAnalyzer(){
   const st={file:null,mono:null,sr:0,an:null,key:''};
@@ -303,8 +243,9 @@ function makePlayer(prevId,audioId,gridId){
   function label(text){const lb=document.createElement('p');lb.className='plabel';lb.textContent=text;return lb;}
   function reset(r){res=r;const g=q(gridId);g.textContent='';cells=[];lineOf=[];nowIdx=-1;nowLine=null;return g;}
   return {
-    setFile(f){if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);au.src=url;},
-    // 小節だけ（タブ2）
+    setFile(f){if(url)URL.revokeObjectURL(url);url=f?URL.createObjectURL(f):null;if(url)au.src=url;else{au.pause();au.removeAttribute('src');au.load();}},
+    hide(){au.pause();q(prevId).hidden=true;},
+    // 小節だけ（歌詞のないコード表）
     draw(r,per){
       const g=reset(r);
       FW.layout(r,per).forEach((ln,li)=>{
@@ -313,7 +254,7 @@ function makePlayer(prevId,audioId,gridId){
       });
       q(prevId).hidden=false;
     },
-    // 歌詞つき（タブ3）：歌詞行ごとに、時刻・歌詞（コードはルビ）・その行の小節
+    // 歌詞つき：歌詞行ごとに、時刻・歌詞（コードはルビ）・その行の小節
     drawSheet(r,blocks,per){
       const g=reset(r);
       for(const b of blocks){
@@ -346,165 +287,300 @@ function makePlayer(prevId,audioId,gridId){
   };
 }
 
-// ---- タブ2：音源から譜割り
-(function(){
-  const status=m=>{q('fst').textContent=m;};
-  const A=makeAnalyzer(),P=makePlayer('fprev','fau','fgrid');
-  let parsed=null;
-  q('ft').addEventListener('change',async e=>{
-    const f=e.target.files&&e.target.files[0];if(!f)return;
-    q('fx').value=decodeText(await readBuf(f));
-    q('ftn').textContent=f.name;q('ftn').classList.add('ok');
-    const p=FW.parseChordText(q('fx').value);
-    status(p.blocks.length?`コード ${p.blocks.reduce((s,b)=>s+b.chords.length,0)} 個を読み込みました`:'コードが見つかりません。[C] のような書式か確認してください');
-  });
-  pickFile('fa','fan',f=>{A.setFile(f);P.setFile(f);status('音源を選びました');});
-  q('fgo').addEventListener('click',async()=>{
-    const btn=q('fgo'),pg=q('fpg');
-    if(!A.has()){status('音源を選んでください');return;}
-    parsed=FW.parseChordText(q('fx').value);
-    if(!parsed.blocks.length){status('コード表を選ぶか、貼り付けてください');return;}
-    const per=+q('fpl').value;
-    btn.disabled=true;pg.hidden=false;pg.value=0;
-    try{
-      const an=await A.get(bpmOf('fbpm'),parsed.bpmHint,pg,status);
-      status('コードを小節に割り付けています…');await new Promise(r=>setTimeout(r,0));
-      const res=FW.align(an,parsed,{beatsPerBar:+q('fbp').value,grid:q('fgr').value});
-      q('fout').value=FW.toChordWiki(res,parsed,{perLine:per,headings:q('fhd').value});
-      P.draw(res,per);
-      const weak=res.bars.filter(b=>b.weak).length;
-      status(`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(weak?`・要確認 ${weak} 小節`:''));
-    }catch(err){console.error(err);status(audioErr(err));}
-    finally{btn.disabled=false;pg.hidden=true;}
-  });
-  copier('fcp','fout','fst2');saver('fsv','fout','fst2',()=>parsed&&parsed.title);
-})();
+// ---- 文字の読み取り（OCR）。スクショと、スキャンした PDF のページに使う
+// 読み取りの部品は、初めて使うときに読み込む（約13MB。2回目からは端末に保存されたものを使う）
+function loadScript(src){return new Promise((ok,ng)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ng(new UserError('読み取りの部品を読み込めませんでした（初回はネットワークにつないでください）'));document.head.appendChild(s);});}
+const simd=(()=>{try{return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]));}catch(e){return false;}})();
+let worker=null,worker2=null,onLog=()=>{};
+const tessOpts=()=>({workerPath:abs('vendor/tesseract/worker.min.js'),corePath:abs('vendor/tesseract/'+(simd?'tesseract-core-simd-lstm.wasm.js':'tesseract-core-lstm.wasm.js')),langPath:abs('vendor/tessdata'),gzip:true});
+async function getWorker(){
+  if(worker)return worker;
+  if(!window.Tesseract)await loadScript('vendor/tesseract/tesseract.min.js');
+  worker=await window.Tesseract.createWorker(['jpn','eng'],1,{...tessOpts(),logger:m=>onLog(m)});
+  return worker;
+}
+// 化けた歌詞行の読み直し用（日本語のみ・1 行）
+async function getWorker2(){
+  if(worker2)return worker2;
+  worker2=await window.Tesseract.createWorker('jpn',1,tessOpts());
+  await worker2.setParameters({tessedit_pageseg_mode:'7'});
+  return worker2;
+}
+// 画像の下ごしらえ：RGB の最小値でグレーにする（赤や青のコードも濃くなる）。暗い背景は反転。中間の濃さを暗めに
+// f は画像ファイル、または PDF のページを描いたキャンバス
+async function prepImage(f){
+  let src;
+  if(f instanceof HTMLCanvasElement)src=f;
+  else{try{src=await createImageBitmap(f);}catch(e){src=await new Promise((ok,ng)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>ng(new UserError('画像を開けませんでした'));im.src=URL.createObjectURL(f);});}}
+  const w0=src.width,h0=src.height;let sc=w0<900?2:1;
+  const maxPx=16e6;if(w0*h0*sc*sc>maxPx)sc=Math.sqrt(maxPx/(w0*h0));
+  const cv=document.createElement('canvas');cv.width=Math.round(w0*sc);cv.height=Math.round(h0*sc);
+  const cx=cv.getContext('2d',{willReadFrequently:true});cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';cx.drawImage(src,0,0,cv.width,cv.height);
+  const img=cx.getImageData(0,0,cv.width,cv.height),d=img.data;let dark=0;
+  for(let i=0;i<d.length;i+=4){const v=Math.min(d[i],d[i+1],d[i+2]);d[i]=v;if(v<128)dark++;}
+  const inv=dark>d.length/8,lut=new Uint8ClampedArray(256);
+  for(let v=0;v<256;v++){const x=(inv?255-v:v)/255;lut[v]=Math.round(255*x*x);}
+  for(let i=0;i<d.length;i+=4){const v=lut[d[i]];d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}
+  cx.putImageData(img,0,0);
+  const gray=new Uint8Array(cv.width*cv.height);for(let i=0,j=0;j<gray.length;i+=4,j++)gray[j]=d[i];
+  return {cv,gray,W:cv.width,H:cv.height};
+}
+function crop(cv,rc){const x0=Math.max(0,Math.round(rc.x0)),y0=Math.max(0,Math.round(rc.y0)),w=Math.max(1,Math.round(rc.x1)-x0),h=Math.max(1,Math.round(rc.y1)-y0);const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(cv,x0,y0,w,h,0,0,w,h);return {c,x0,y0};}
+const flatten=data=>{const lines=[];for(const b of data.blocks||[])for(const p of b.paragraphs)for(const ln of p.lines)lines.push({text:ln.text,conf:ln.confidence,bbox:ln.bbox,words:ln.words.map(w=>({text:w.text,conf:w.confidence,bbox:w.bbox,symbols:(w.symbols||[]).map(s=>({text:s.text,bbox:s.bbox}))}))});return {lines};};
+/**
+ * 画像 1 枚を読み取って、譜面の組み立て（sheet.js）に渡すページにする
+ * @param {File|HTMLCanvasElement} image
+ * @param {(p:number|null,phase:string,n?:number)=>void} report p＝この 1 枚の進み具合（0〜1。null は不明）
+ */
+async function ocrPage(image,report){
+  onLog=m=>{
+    if(m.status==='recognizing text')report(m.progress,'read');
+    else if(/load|initializ/i.test(m.status||''))report(null,'prepare');
+  };
+  try{
+    const w=await getWorker();
+    report(0,'read');
+    const pi=await prepImage(image);
+    const r=await w.recognize(pi.cv,{},{blocks:true});
+    const page=flatten(r.data);page.W=pi.W;page.H=pi.H;
+    const inkOf=l=>SH.lineInk(pi.gray,pi.W,pi.H,l);
+    // 日本語の中に英字が混ざる・確からしさが低い・ボタンが重なった歌詞行は、日本語のみ・1 行で読み直す
+    for(const l of page.lines)l.dark=SH.lineDark(pi.gray,pi.W,pi.H,l);
+    const targets=SH.retryTargets(page,inkOf);
+    if(targets.length){
+      report(1,'retry',targets.length);
+      const w2=await getWorker2();
+      for(const t of targets){const cp=crop(pi.cv,t.rect);const rr=await w2.recognize(cp.c,{},{blocks:true});const before=page.lines[t.index].text;const ok=SH.applyRetry(page.lines[t.index],rr.data,{x0:cp.x0,y0:cp.y0});(window.__cwRetry=window.__cwRetry||[]).push({before,after:rr.data.text,conf:rr.data.confidence,ok});}
+    }
+    // 画像から測った情報を添える（文字のまとまり＝コードの位置合わせ用、暗い地の行＝ヘッダーなどの除外用）
+    SH.annotate(page,pi.gray);
+    return page;
+  }finally{onLog=()=>{};}
+}
 
-// ---- タブ3：スクショから
-(function(){
-  const status=m=>{q('sst').textContent=m;},status2=m=>{q('sst2').textContent=m;};
-  const A=makeAnalyzer(),P=makePlayer('sprev','sap','sgrid');
-  let imgs=[],sheet=null,worker=null;
-  q('sim').addEventListener('change',e=>{
-    imgs=[...(e.target.files||[])];
-    q('simn').textContent=imgs.length?imgs.length+' 枚（上から順に読み取ります）':'未選択';q('simn').classList.toggle('ok',imgs.length>0);
-    const th=q('sthumbs');th.querySelectorAll('img').forEach(i=>URL.revokeObjectURL(i.src));th.textContent='';
-    imgs.forEach((f,i)=>{const d=document.createElement('div');d.className='thumb';const im=document.createElement('img');im.alt=(i+1)+'枚目';im.src=URL.createObjectURL(f);const n=document.createElement('span');n.textContent=i+1;d.append(im,n);th.appendChild(d);});
-    status(imgs.length?'「読み取る」を押してください':'');
-  });
-  pickFile('sau','saun',f=>{A.setFile(f);P.setFile(f);status2('音源を選びました。「ChordWiki に出力」で譜割りを整えます');});
-
-  // 読み取りの部品は、初めて使うときに読み込む（約13MB。2回目からは端末に保存されたものを使う）
-  function loadScript(src){return new Promise((ok,ng)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ng(new Error('部品を読み込めませんでした'));document.head.appendChild(s);});}
-  const simd=(()=>{try{return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]));}catch(e){return false;}})();
-  let onLog=()=>{};
-  async function getWorker(){
-    if(worker)return worker;
-    if(!window.Tesseract)await loadScript('vendor/tesseract/tesseract.min.js');
-    const abs=p=>new URL(p,location.href).href;
-    worker=await window.Tesseract.createWorker(['jpn','eng'],1,{
-      workerPath:abs('vendor/tesseract/worker.min.js'),
-      corePath:abs('vendor/tesseract/'+(simd?'tesseract-core-simd-lstm.wasm.js':'tesseract-core-lstm.wasm.js')),
-      langPath:abs('vendor/tessdata'),gzip:true,
-      logger:m=>onLog(m)
-    });
-    return worker;
-  }
-  // 画像の下ごしらえ：RGB の最小値でグレーにする（赤や青のコードも濃くなる）。暗い背景は反転。中間の濃さを暗めに
-  async function prepImage(f){
-    let src;
-    try{src=await createImageBitmap(f);}catch(e){src=await new Promise((ok,ng)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>ng(new Error('画像を開けませんでした'));im.src=URL.createObjectURL(f);});}
-    const w0=src.width,h0=src.height;let sc=w0<900?2:1;
-    const maxPx=16e6;if(w0*h0*sc*sc>maxPx)sc=Math.sqrt(maxPx/(w0*h0));
-    const cv=document.createElement('canvas');cv.width=Math.round(w0*sc);cv.height=Math.round(h0*sc);
-    const cx=cv.getContext('2d',{willReadFrequently:true});cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';cx.drawImage(src,0,0,cv.width,cv.height);
-    const img=cx.getImageData(0,0,cv.width,cv.height),d=img.data;let dark=0;
-    for(let i=0;i<d.length;i+=4){const v=Math.min(d[i],d[i+1],d[i+2]);d[i]=v;if(v<128)dark++;}
-    const inv=dark>d.length/8,lut=new Uint8ClampedArray(256);
-    for(let v=0;v<256;v++){const x=(inv?255-v:v)/255;lut[v]=Math.round(255*x*x);}
-    for(let i=0;i<d.length;i+=4){const v=lut[d[i]];d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}
-    cx.putImageData(img,0,0);
-    const gray=new Uint8Array(cv.width*cv.height);for(let i=0,j=0;j<gray.length;i+=4,j++)gray[j]=d[i];
-    return {cv,gray,W:cv.width,H:cv.height};
-  }
-  // 化けた歌詞行の読み直し用（日本語のみ・1 行）
-  let worker2=null;
-  async function getWorker2(){
-    if(worker2)return worker2;
-    const abs=p=>new URL(p,location.href).href;
-    worker2=await window.Tesseract.createWorker('jpn',1,{
-      workerPath:abs('vendor/tesseract/worker.min.js'),
-      corePath:abs('vendor/tesseract/'+(simd?'tesseract-core-simd-lstm.wasm.js':'tesseract-core-lstm.wasm.js')),
-      langPath:abs('vendor/tessdata'),gzip:true
-    });
-    await worker2.setParameters({tessedit_pageseg_mode:'7'});
-    return worker2;
-  }
-  function crop(cv,rc){const x0=Math.max(0,Math.round(rc.x0)),y0=Math.max(0,Math.round(rc.y0)),w=Math.max(1,Math.round(rc.x1)-x0),h=Math.max(1,Math.round(rc.y1)-y0);const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(cv,x0,y0,w,h,0,0,w,h);return {c,x0,y0};}
-  const flatten=data=>{const lines=[];for(const b of data.blocks||[])for(const p of b.paragraphs)for(const ln of p.lines)lines.push({text:ln.text,conf:ln.confidence,bbox:ln.bbox,words:ln.words.map(w=>({text:w.text,conf:w.confidence,bbox:w.bbox,symbols:(w.symbols||[]).map(s=>({text:s.text,bbox:s.bbox}))}))});return {lines};};
-
-  q('socr').addEventListener('click',async()=>{
-    if(!imgs.length){status('スクショを選んでください');return;}
-    const btn=q('socr'),pg=q('spg');btn.disabled=true;pg.hidden=false;pg.value=0;
-    try{
-      let cur=0;
-      onLog=m=>{
-        if(m.status==='recognizing text'){pg.value=(cur+m.progress)/imgs.length;status(`読み取っています… ${cur+1}/${imgs.length} 枚`);}
-        else if(/load|initializ/i.test(m.status||'')){pg.removeAttribute('value');status('読み取りの準備をしています（初回は約13MBを読み込みます）…');}
-      };
-      const w=await getWorker();
-      const pages=[];window.__cwRetry=[];
-      for(cur=0;cur<imgs.length;cur++){
-        status(`読み取っています… ${cur+1}/${imgs.length} 枚`);
-        const pi=await prepImage(imgs[cur]);
-        const r=await w.recognize(pi.cv,{},{blocks:true});
-        const page=flatten(r.data);page.W=pi.W;page.H=pi.H;
-        const inkOf=l=>SH.lineInk(pi.gray,pi.W,pi.H,l);
-        // 日本語の中に英字が混ざる・確からしさが低い・ボタンが重なった歌詞行は、日本語のみ・1 行で読み直す
-        for(const l of page.lines)l.dark=SH.lineDark(pi.gray,pi.W,pi.H,l);
-        const targets=SH.retryTargets(page,inkOf);
-        if(targets.length){
-          status(`読み直しています… ${cur+1}/${imgs.length} 枚（${targets.length} 行）`);
-          const w2=await getWorker2();
-          for(const t of targets){const cp=crop(pi.cv,t.rect);const rr=await w2.recognize(cp.c,{},{blocks:true});const before=page.lines[t.index].text;const ok=SH.applyRetry(page.lines[t.index],rr.data,{x0:cp.x0,y0:cp.y0});window.__cwRetry.push({page:cur,before,after:rr.data.text,conf:rr.data.confidence,ok});}
-        }
-        // 画像から測った情報を添える（文字のまとまり＝コードの位置合わせ用、暗い地の行＝ヘッダーなどの除外用）
-        SH.annotate(page,pi.gray);
-        pages.push(page);
+// ---- PDF。読み取りの部品（pdf.js）は、PDF を初めて選んだときに読み込む
+let pdfjs=null;
+async function getPdfjs(){
+  if(pdfjs)return pdfjs;
+  try{pdfjs=await import(abs('vendor/pdfjs/pdf.min.js'));}
+  catch(e){console.error(e);throw new UserError('PDF を読む部品を読み込めませんでした（初回はネットワークにつないでください）');}
+  pdfjs.GlobalWorkerOptions.workerSrc=abs('vendor/pdfjs/pdf.worker.min.js');
+  return pdfjs;
+}
+const MAX_SCAN_PAGES=40;
+/**
+ * PDF を譜面にする。文字が入っているページは文字と位置をそのまま使い、
+ * 文字のないページ（スキャン）は画像にしてスクショと同じ方法で読み取る
+ * @returns {{text:string, pages:number, scanned:number, skipped:number}}
+ */
+async function readPdf(file,report){
+  const lib=await getPdfjs();
+  let doc;
+  try{doc=await lib.getDocument({data:new Uint8Array(await readBuf(file)),cMapUrl:abs('vendor/pdfjs/cmaps/'),cMapPacked:true,wasmUrl:abs('vendor/pdfjs/wasm/'),verbosity:0}).promise;}
+  catch(e){console.error(e);throw new UserError(e&&e.name==='PasswordException'?'パスワード付きの PDF は読めません：'+file.name:'この PDF は開けませんでした：'+file.name);}
+  try{
+    const infos=[];
+    for(let n=1;n<=doc.numPages;n++){
+      report(null,`${file.name}：文字を取り出しています… ${n}/${doc.numPages} ページ`);
+      const page=await doc.getPage(n),vp=page.getViewport({scale:1});
+      const tc=await page.getTextContent();
+      const runs=[];
+      for(const it of tc.items){
+        if(typeof it.str!=='string')continue;
+        const m=lib.Util.transform(vp.transform,it.transform);
+        if(Math.abs(m[1])>0.2*Math.abs(m[0]))continue; // 斜め・縦書きの文字は使わない
+        runs.push({str:it.str,x:m[4],y:m[5],w:it.width,h:Math.hypot(m[2],m[3])});
       }
-      const out=SH.fromOcr(pages);
-      window.__cwOcr=pages; // 調査用（画面には出さない）
-      q('ssheet').value=out.text;
-      const lyr=out.items.filter(i=>i.kind==='lyric'&&/[\u3040-\u9fffA-Za-z]/.test(i.text.replace(/\[[^\]]*\]/g,''))).length;
-      const nch=(out.text.match(/\[[^\]]+\]/g)||[]).length,unk=(out.text.match(/\[\?\]/g)||[]).length;
-      const unread=out.items.filter(i=>i.unread).length;
-      status(`読み取りました：歌詞 ${lyr} 行・コード ${nch} 個`+(unk?`（読めなかったコード ${unk} 個は [?]）`:'')+(unread?`・歌詞が読めなかった行 ${unread}（… と表示）`:'')+'。読み違いは下の欄で直せます');
-      q('ssheet').scrollTop=0;
-    }catch(err){console.error(err);status('読み取れませんでした：'+(err&&err.message||err));}
-    finally{btn.disabled=false;pg.hidden=true;onLog=()=>{};}
-  });
+      infos.push({page,vp,runs,chars:runs.reduce((a,r)=>a+r.str.replace(/\s/g,'').length,0)});
+    }
+    let fromText=infos.map(pi=>pi.chars>=20?SH.pagesFromPdfText(pi.runs,pi.vp.width,pi.vp.height):null);
+    // 文字は入っているのに譜面として読めない（文字化けなど）ときは、全ページを画像として読み取る
+    const tp=fromText.filter(Boolean).flat();
+    if(tp.length&&!SH.fromOcr(tp,{join:'concat'}).items.length)fromText=fromText.map(()=>null);
+    const pages=[];let scanned=0,skipped=0;
+    const nScan=fromText.filter(x=>!x).length;
+    for(let i=0;i<infos.length;i++){
+      if(fromText[i]){pages.push(...fromText[i]);continue;}
+      if(scanned>=MAX_SCAN_PAGES){skipped++;continue;}
+      const pi=infos[i],sc=Math.min(3,Math.sqrt(12e6/(pi.vp.width*pi.vp.height)));
+      const vp=pi.page.getViewport({scale:sc}),cv=document.createElement('canvas');
+      cv.width=Math.ceil(vp.width);cv.height=Math.ceil(vp.height);
+      const k=scanned+1,tot=Math.min(nScan,MAX_SCAN_PAGES);
+      report((k-1)/tot,`${file.name}：画像として読み取っています… ${k}/${tot} ページ`);
+      await pi.page.render({canvas:cv,viewport:vp}).promise;
+      const rep=(p,phase)=>{
+        if(phase==='prepare')report(null,'読み取りの準備をしています（初回は約13MBを読み込みます）…');
+        else report(p==null?null:(k-1+p)/tot,`${file.name}：画像として読み取っています… ${k}/${tot} ページ`);
+      };
+      let pg=await ocrPage(cv,rep);
+      // 文字が大きすぎると読み違いが増える（スマホのスクショを PDF にしたものなど）。
+      // 文字の高さが 38 画素ほどになるように縮めて読み直す
+      const hs=pg.lines.flatMap(l=>l.words.flatMap(w=>w.symbols||[])).map(x=>x.bbox.y1-x.bbox.y0).filter(h=>h>0).sort((a,b)=>a-b);
+      const mh=hs.length>=20?hs[hs.length>>1]:0;
+      (window.__cwScan=window.__cwScan||[]).push({page:i+1,w:cv.width,h:cv.height,textHeight:mh}); // 調査用
+      if(mh>48){
+        const f=Math.max(0.3,38/mh),sm=document.createElement('canvas');
+        sm.width=Math.max(1,Math.round(pg.W*f));sm.height=Math.max(1,Math.round(pg.H*f));
+        const cx=sm.getContext('2d');cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';cx.drawImage(cv,0,0,sm.width,sm.height);
+        pg=await ocrPage(sm,rep);
+      }
+      pages.push(pg);
+      scanned++;
+    }
+    return {text:SH.fromOcr(pages,{join:'concat'}).text,pages:doc.numPages,scanned,skipped};
+  }finally{try{await doc.destroy();}catch(e){}}
+}
 
-  q('sgo').addEventListener('click',async()=>{
-    const text=q('ssheet').value;
-    sheet=FW.parseSheet(text);
-    if(!sheet.blocks.length){status2('譜面がありません。スクショを読み取るか、貼り付けてください');return;}
-    if(!A.has()){q('sout').value=text.trim()+'\n';q('sprev').hidden=true;status2('音源なし：読み取った譜面をそのまま出力しました。音源を加えると譜割りを整えます');return;}
-    const btn=q('sgo'),pg=q('spg2');btn.disabled=true;pg.hidden=false;pg.value=0;
-    try{
-      const an=await A.get(bpmOf('sbpm'),sheet.bpmHint,pg,status2);
-      status2('譜面と音を照らし合わせています…');await new Promise(r=>setTimeout(r,0));
-      const names=sheet.blocks.flatMap(b=>b.chords.map(c=>c.name));
-      const sh=FW.detectShift(an,names,sheet.meta.capo);
-      const res=FW.align(an,sheet,{beatsPerBar:+q('sbp').value,grid:q('sgr').value,gaps:sheet.gaps,shift:sh.shift});
-      q('sout').value=FW.toChordWikiSheet(res,sheet,{perLine:4,bars:q('sgd').value});
-      P.drawSheet(res,FW.sheetBlocks(res,sheet).blocks,4);
+// ---- 画面
+const status=m=>{q('st').textContent=m;},status2=m=>{q('st2').textContent=m;},readNote=m=>{q('rst').textContent=m;};
+const A=makeAnalyzer(),P=makePlayer('prev','au','grid');
+const S={docs:[],imgs:[],audio:null,readKey:null,title:''};
+const isPdf=f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf';
+const keyOf=()=>S.docs.concat(S.imgs).map(f=>[f.name,f.size,f.lastModified].join(':')).join('|');
+const fitSheet=()=>q('sheet').classList.toggle('filled',q('sheet').value.split('\n').length>5);
+const HINT={fdoc:q('fdocn').textContent,fimg:q('fimgn').textContent,faud:q('faudn').textContent};
+function showNames(id,files,text){const n=q(id+'n');n.textContent=files.length?text:HINT[id];n.classList.toggle('ok',files.length>0);q(id+'x').hidden=!files.length;}
+function setDocs(files){S.docs=files;showNames('fdoc',files,files.length===1?files[0].name:files.length+' 件：'+files.map(f=>f.name).join('、'));}
+function setImgs(files){
+  S.imgs=files;showNames('fimg',files,files.length+' 枚（上から順に読み取ります）');
+  const th=q('thumbs');th.querySelectorAll('img').forEach(i=>URL.revokeObjectURL(i.src));th.textContent='';
+  files.forEach((f,i)=>{const d=document.createElement('div');d.className='thumb';const im=document.createElement('img');im.alt=(i+1)+'枚目';im.src=URL.createObjectURL(f);const n=document.createElement('span');n.textContent=i+1;d.append(im,n);th.appendChild(d);});
+}
+function setAudio(f){S.audio=f;showNames('faud',f?[f]:[],f?f.name:'');A.setFile(f);P.setFile(f);if(!f)P.hide();}
+const picked=(id,fn)=>q(id).addEventListener('change',e=>{const fs=[...(e.target.files||[])];if(!fs.length)return;fn(fs);status('「ChordWiki に変換」を押してください');});
+picked('fdoc',setDocs);picked('fimg',setImgs);picked('faud',fs=>setAudio(fs[0]));
+// 「外す」：入力欄も空に戻す（同じファイルを選び直せるように）
+const drop=(id,fn)=>{q(id).value='';fn();};
+q('fdocx').addEventListener('click',()=>drop('fdoc',()=>setDocs([])));
+q('fimgx').addEventListener('click',()=>drop('fimg',()=>setImgs([])));
+q('faudx').addEventListener('click',()=>drop('faud',()=>setAudio(null)));
+q('sheet').addEventListener('input',fitSheet);
+try{q('og').checked=localStorage.getItem('cw-orig')==='1';localStorage.removeItem('cw-tab');}catch(e){}
+q('og').addEventListener('change',()=>{try{localStorage.setItem('cw-orig',q('og').checked?'1':'0');}catch(e){}});
+
+/** 選んだ材料（と、欄に貼り付けてあった譜面）を読み取って、1 つの譜面にまとめる */
+async function readSources(typed,pg){
+  const parts=[],said=[];
+  window.__cwRetry=[];window.__cwScan=[]; // 調査用（画面には出さない）
+  const plain=t=>SH.hasChordLines(t)?SH.fromPlain(t)+'\n':t;
+  const prog=(p,m)=>{if(p==null)pg.removeAttribute('value');else pg.value=p;if(m)status(m);};
+  if(typed.trim()){parts.push(plain(typed));said.push('貼り付けた譜面');}
+  let nTxt=0,nPdf=0,nPage=0,nScan=0,nSkip=0;
+  for(const f of S.docs){
+    if(isPdf(f)){const r=await readPdf(f,prog);parts.push(r.text);nPdf++;nPage+=r.pages;nScan+=r.scanned;nSkip+=r.skipped;}
+    else{
+      prog(null,f.name+'：読み込んでいます…');
+      const t=decodeText(await readBuf(f));
+      if(/\u0000/.test(t))throw new UserError('テキストとして読めないファイルです：'+f.name);
+      parts.push(plain(t));nTxt++;
+    }
+  }
+  if(nTxt)said.push('テキスト '+nTxt+' 件');
+  if(nPdf)said.push('PDF '+nPdf+' 件（'+nPage+' ページ'+(nScan?'。うち '+nScan+' ページは画像として読み取り':'')+'）');
+  if(S.imgs.length){
+    const pages=[],n=S.imgs.length;
+    for(let i=0;i<n;i++){
+      const msg=`スクショを読み取っています… ${i+1}/${n} 枚`;
+      prog(i/n,msg);
+      pages.push(await ocrPage(S.imgs[i],(p,phase,k)=>{
+        if(phase==='prepare')prog(null,'読み取りの準備をしています（初回は約13MBを読み込みます）…');
+        else if(phase==='retry')prog((i+1)/n,`読み直しています… ${i+1}/${n} 枚（${k} 行）`);
+        else prog(p==null?null:(i+p)/n,msg);
+      }));
+    }
+    window.__cwOcr=pages; // 調査用（画面には出さない）
+    parts.push(SH.fromOcr(pages).text);said.push('スクショ '+n+' 枚');
+  }
+  const got=parts.filter(t=>t.trim());
+  const mg=got.length>1?SH.mergeSheets(got):{text:got[0]||'',merged:0};
+  const text=mg.text,body=text.split('\n').filter(l=>l.trim()&&!/^\{.*\}$/.test(l.trim()));
+  const lyr=body.filter(l=>/[぀-鿿A-Za-z]/.test(l.replace(/\[[^\]]*\]/g,''))).length;
+  const nch=(text.match(/\[[^\]]+\]/g)||[]).length,unk=(text.match(/\[\?\]/g)||[]).length,unread=body.filter(l=>/\]…/.test(l)).length;
+  let note='読み取りました（'+said.join('・')+'）：歌詞 '+lyr+' 行・コード '+nch+' 個';
+  if(unk)note+='（読めなかったコード '+unk+' 個は [?]）';
+  if(unread)note+='・歌詞が読めなかった行 '+unread+'（… と表示）';
+  if(mg.merged)note+='・材料どうしで重なっていた '+mg.merged+' 行は 1 回分にまとめました';
+  if(nSkip)note+='・画像の PDF は '+MAX_SCAN_PAGES+' ページまで読み取りました（残り '+nSkip+' ページは未読）';
+  if(!text.trim())note='読み取りましたが、譜面（コード行と歌詞）が見つかりませんでした（'+said.join('・')+'）';
+  return {text,note};
+}
+
+const capoLine=(capo,shift)=>capo?'{comment:Capo '+capo+'}':shift?'{comment:'+(shift<=7?'Capo '+shift:'半音'+(12-shift)+'下げ')+'}':'';
+async function run(){
+  const btn=q('go'),pg=q('pg');
+  btn.disabled=true;status2('');
+  try{
+    // 1) 材料を読み取る（材料を選び直したときだけ）。欄に貼り付けてあった譜面も材料に数える
+    const key=keyOf();
+    if(!key)S.readKey=null; // 材料を全部外したあとは、欄の中身を貼り付けた譜面として扱う
+    if(key&&key!==S.readKey){
+      pg.hidden=false;pg.removeAttribute('value');
+      const r=await readSources(S.readKey===null?q('sheet').value:'',pg);
+      q('sheet').value=r.text;S.readKey=key;fitSheet();q('sheet').scrollTop=0;readNote(r.note);
+    }
+    // 2) 譜面にする：コード行＋歌詞行の形なら [C]歌詞 の形へ。曲の情報は入力欄を優先
+    let text=q('sheet').value;
+    if(!text.trim()){status(key?'譜面が読み取れませんでした。「2. 譜面」に貼り付けるか、材料を選び直してください':'材料を選ぶか、「2. 譜面」に貼り付けてください');return;}
+    if(SH.hasChordLines(text))text=SH.fromPlain(text)+'\n';
+    text=SH.withMeta(text,{title:q('ti').value,artist:q('ar').value,key:q('ke').value,capo:q('ca').value});
+    const sheet=FW.parseSheet(text);
+    S.title=sheet.meta.title||'';
+    const per=+q('pl').value,orig=q('og').checked;
+    let out,msg,shift=0;
+    if(!A.has()){
+      out=text.trim()+'\n';P.hide();
+      msg='変換しました（音源なし）。音源を加えると譜割りを整えます';
+    }else if(!sheet.blocks.length){
+      out=text.trim()+'\n';P.hide();
+      msg='コードが見つからないため、音源は使わずに出力しました（[C] のような書式か確認してください）';
+    }else{
+      pg.hidden=false;pg.value=0;
+      const an=await A.get(bpmOf('bpm'),sheet.bpmHint,pg,status);
+      status('譜面と音を照らし合わせています…');await new Promise(r=>setTimeout(r,0));
+      const sh=FW.detectShift(an,sheet.blocks.flatMap(b=>b.chords.map(c=>c.name)),sheet.meta.capo);
+      shift=sh.shift;
+      const opts={beatsPerBar:+q('bp').value,grid:q('gr').value,shift};
+      const hasLyric=sheet.lines.some(l=>l.kind==='lyric'&&/[぀-鿿A-Za-z]/.test(l.lead+l.segs.map(x=>x.text).join('')));
+      const table=!hasLyric?FW.parseChordText(text):null;
+      let res;
+      if(table&&table.hasTimes){
+        // 歌詞のない、時刻入りのコード表：時刻を目安に割り付けて小節表にする
+        res=FW.align(an,table,opts);
+        out=FW.toChordWiki(res,table,{perLine:per,headings:q('hd').value});
+        const cl=capoLine(sheet.meta.capo,shift);
+        if(cl){const ls=out.split('\n');let i=0;while(i<ls.length&&/^\{(title|subtitle|key):/.test(ls[i]))i++;ls.splice(i,0,...(i?[cl]:[cl,'']));out=ls.join('\n');}
+        P.draw(res,per);
+      }else{
+        res=FW.align(an,sheet,{...opts,gaps:sheet.gaps});
+        out=FW.toChordWikiSheet(res,sheet,{perLine:per,bars:q('gd').value});
+        P.drawSheet(res,FW.sheetBlocks(res,sheet).blocks,per);
+      }
       const weak=res.bars.filter(b=>b.weak).length,est=res.bars.filter(b=>b.runs.some(r=>r.gap)).length;
-      status2(`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(est?`・譜面にない部分 ${est} 小節を補完`:'')+(sh.shift?`・譜面は半音${sh.shift}つ低い形（カポ${sh.shift}相当）`:'')+(weak?`・要確認 ${weak} 小節`:''));
-    }catch(err){console.error(err);status2(audioErr(err));}
-    finally{btn.disabled=false;pg.hidden=true;}
-  });
-  copier('scp','sout','sst3');saver('ssv','sout','sst3',()=>sheet&&sheet.meta.title);
-})();
+      msg=`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(est?`・譜面にない部分 ${est} 小節を補完`:'')+(shift?`・譜面は半音${shift}つ低い形（カポ${shift}相当）`:'')+(weak?`・要確認 ${weak} 小節`:'');
+    }
+    // 3) 原曲キーで出力：カポ（譜面に書いてある数。なければ音源から見つけた数）だけ半音上げる
+    const up=orig?(sheet.meta.capo||shift||0):0;
+    if(up){out=SH.transpose(out,up);msg+=`・半音 +${up} で移調しました`;}
+    q('out').value=out;status(msg);
+  }catch(err){console.error(err);status(errText(err));}
+  finally{btn.disabled=false;pg.hidden=true;}
+}
+q('go').addEventListener('click',run);
+
+q('cp').addEventListener('click',()=>{const v=q('out').value;if(!v){status2('まだ出力がありません');return;}navigator.clipboard.writeText(v).then(()=>status2('コピーしました'),()=>{q('out').focus();q('out').select();status2('選択しました。手動でコピーしてください');});});
+q('sv').addEventListener('click',async()=>{
+  const v=q('out').value;if(!v){status2('まだ出力がありません');return;}
+  const base=(S.title||'譜面').replace(/[\\/:*?"<>|]/g,'_');
+  const name=base+'_ChordWiki.txt',file=new File([v],name,{type:'text/plain'});
+  // iPhone は共有シートの「"ファイル"に保存」から iCloud Drive に置ける
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});status2('保存先を選んでください');return;}catch(e){if(e&&e.name==='AbortError')return;}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);status2('ダウンロードしました');
+});
+q('clr').addEventListener('click',()=>{
+  drop('fdoc',()=>setDocs([]));drop('fimg',()=>setImgs([]));drop('faud',()=>setAudio(null));
+  ['ti','ar','ke','ca','bpm','sheet','out'].forEach(i=>{q(i).value='';});
+  S.readKey=null;S.title='';fitSheet();P.hide();readNote('');status('');status2('クリアしました');
+});
 })();
 </script>
 <script>

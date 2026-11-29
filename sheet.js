@@ -1,5 +1,13 @@
-/* スクショの読み取り結果（OCR）から、歌詞つきの ChordWiki 譜面を組み立てる。
+/* 譜面の材料（スクショの読み取り結果・PDF の文字情報・テキスト）から、歌詞つきの ChordWiki 譜面を組み立てる。
  * ブラウザと Node の両方で動く。外部ライブラリなし。
+ *
+ *  - SH.fromOcr：スクショの読み取り結果（OCR）→ 譜面
+ *  - SH.pagesFromPdfText：PDF の文字情報 → スクショの読み取り結果と同じ形のページ（→ SH.fromOcr へ）
+ *  - SH.fromPlain：コード行＋歌詞行のテキスト → 譜面
+ *  - SH.mergeSheets：複数の材料から作った譜面を 1 つにまとめる
+ *  - SH.withMeta／SH.transpose：曲の情報の差し替えと移調
+ *
+ * 以下は、スクショの読み取り結果の扱い。
  *
  * 入力：ページ（スクショ 1 枚）ごとの行の配列
  *   { W, H, lines: [{ text, conf, bbox:{x0,y0,x1,y1}, ink:[[x0,x1],…],
@@ -636,12 +644,14 @@
 
   /**
    * @param {{lines:object[], W?:number, H?:number}[]} pages スクショごとの OCR 結果
+   * @param {{join?:'overlap'|'concat'}} [opts] join：ページのつなぎ方。overlap（既定）＝スクロールして撮った
+   *   重なりを 1 回分にまとめる。concat＝そのまま順につなぐ（PDF のページは重ならないので、こちらを使う）
    * @returns {{text:string, meta:object, items:object[], conv:string[]}}
    */
-  SH.fromOcr = function (pages) {
+  SH.fromOcr = function (pages, opts) {
     const meta = { title: '', artist: '', capo: null, key: '' };
     const per = pages.map((p, i) => pageToItems(p, i === 0, meta));
-    const items = joinPages(per);
+    const items = opts && opts.join === 'concat' ? per.reduce((a, x, i) => { if (i && x.length) x[0] = { ...x[0], para: true }; return a.concat(x); }, []) : joinPages(per);
     const out = [];
     if (meta.title) out.push('{title:' + meta.title + '}');
     if (meta.artist) out.push('{subtitle:' + meta.artist + '}');
@@ -653,6 +663,306 @@
       out.push(it.text);
     });
     return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n', meta, items, conv: per.map(p => p.conv || null) };
+  };
+
+  // ================================================================ テキストの譜面（コード行＋歌詞行）
+  // コード行のすぐ下の歌詞行に、コードを文字位置（全角=2・半角=1）に合わせて差し込む。
+  // 変換の手順は、最初の版（Artifact 版）の「譜面を変換」と同じ
+  const cw = ch => { const c = ch.codePointAt(0); if (c >= 0xff61 && c <= 0xff9f) return 1; return c > 0xff ? 2 : 1; };
+  const PCH = /^[A-G][#b♯♭]?(maj|min|dim|aug|sus|add|m|M|[#b♯♭]\d+|\d|\+|-|°|ø|\(|\))*(\/[A-G][#b♯♭]?)?$/;
+  const PMISC = /^[\/|｜()（）×xX＊*\d~〜・.。、適当回繰り返し]+$/;
+  function ptokens(line) { const out = []; let col = 0, cur = '', start = 0; for (const ch of line) { if (/\s/.test(ch)) { if (cur) { out.push({ t: cur, col: start }); cur = ''; } } else { if (!cur) start = col; cur += ch; } col += cw(ch); } if (cur) out.push({ t: cur, col: start }); return out; }
+  function isChordLine(line) { const tk = ptokens(line); if (!tk.length) return false; let n = 0; for (const k of tk) { const t = norm(k.t); if (PCH.test(t)) n++; else if (!PMISC.test(t)) return false; } return n > 0; }
+  const pfmt = k => { const t = norm(k.t); return PCH.test(t) ? '[' + t + ']' : t; };
+  function pmerge(cl, ly) { const tk = ptokens(cl); const chars = [...ly.replace(/\s+$/, '')]; let out = '', col = 0, i = 0; for (const ch of chars) { while (i < tk.length && tk[i].col <= col) { out += pfmt(tk[i]); i++; } out += ch; col += cw(ch); } while (i < tk.length) { out += pfmt(tk[i]); i++; } return out; }
+  const plines = text => String(text == null ? '' : text).replace(/\r/g, '').split('\n').map(l => l.replace(/[ ​]/g, ' '));
+
+  /** コード行（コード名だけの行）＋歌詞行の形で書かれた行があるか */
+  SH.hasChordLines = text => plines(text).some(isChordLine);
+
+  /** 「[Verse 1]」「【サビ】」のような、括弧に入った見出しだけの行なら見出しの名前を返す */
+  function sectionOf(line) {
+    const m = /^[\[【]\s*([^\]】]+?)\s*[\]】]$/.exec(norm(line).trim());
+    return m && SECTION.test(m[1]) ? m[1] : null;
+  }
+  /**
+   * コード行＋歌詞行の譜面を ChordWiki の書式（[C]歌詞）にする。
+   * すでに [C]歌詞 の形の行や {title:…} などの行は、そのまま残す（コード行を重ねて差し込まない）。
+   * 括弧に入った見出し（[Verse 1]・[Chorus]・【サビ】など）は、コードと取り違えないよう {comment:…} にする
+   */
+  SH.fromPlain = function (text) {
+    const L = plines(text), out = [];
+    for (let i = 0; i < L.length; i++) {
+      const l = L[i];
+      if (!l.trim()) { if (out.length && out[out.length - 1] !== '') out.push(''); continue; }
+      const sec = sectionOf(l);
+      if (sec) { out.push('{comment:' + sec + '}'); continue; }
+      if (isChordLine(l)) {
+        const nx = L[i + 1];
+        const lyric = nx !== undefined && nx.trim() && !isChordLine(nx) && !/[\[【{]/.test(nx);
+        if (lyric) { out.push(pmerge(l, nx)); i++; } else out.push(ptokens(l).map(pfmt).join(' '));
+      }
+      else out.push(l.trim());
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  };
+
+  // ================================================================ 曲の情報（曲名・歌手・キー・カポ）と移調
+  const DIRECTIVE = /^\{\s*([a-z_]+)\s*:\s*(.*?)\s*\}$/i;
+  /** 行が曲の情報なら { k:'title'|'artist'|'key'|'capo', v } を返す */
+  function metaOf(line) {
+    const d = DIRECTIVE.exec(String(line).trim());
+    if (!d) return null;
+    const k = d[1].toLowerCase(), v = d[2];
+    if (k === 'title' || k === 't') return { k: 'title', v };
+    if (k === 'subtitle' || k === 'st') return { k: 'artist', v };
+    if (k === 'key') return { k: 'key', v };
+    if (k === 'comment' || k === 'c') {
+      const cp = /(?:capo|カポ)\s*[:：]?\s*(\d+)/i.exec(norm(v));
+      if (cp) return { k: 'capo', v: cp[1] };
+      const dn = /^半音\s*(\d+)\s*下げ$/.exec(norm(v).trim());
+      if (dn) return { k: 'tune', v: dn[1] };
+    }
+    return null;
+  }
+  /** 譜面に書いてある曲の情報を読む */
+  SH.readMetaText = function (text) {
+    const m = { title: '', artist: '', key: '', capo: '' };
+    for (const line of plines(text)) { const x = metaOf(line); if (x && x.k in m && !m[x.k]) m[x.k] = x.v; }
+    return m;
+  };
+  /**
+   * 曲の情報を差し替えた譜面を返す。空の項目は、譜面に書いてあるものをそのまま使う。
+   * 何も指定がなければ、譜面には手を付けない
+   * @param {string} text
+   * @param {{title?:string, artist?:string, key?:string, capo?:string|number}} f
+   */
+  SH.withMeta = function (text, f) {
+    f = f || {};
+    const val = k => (f[k] == null ? '' : norm(String(f[k])).trim());
+    if (!['title', 'artist', 'key', 'capo'].some(val)) return text;
+    const cur = { title: '', artist: '', key: '', capo: '' }, body = [];
+    for (const line of plines(text)) { const x = metaOf(line); if (x && x.k in cur) { if (!cur[x.k]) cur[x.k] = x.v; continue; } body.push(line); }
+    for (const k of Object.keys(cur)) if (val(k)) cur[k] = k === 'title' || k === 'artist' ? String(f[k]).trim() : val(k);
+    const head = [];
+    if (cur.title) head.push('{title:' + cur.title + '}');
+    if (cur.artist) head.push('{subtitle:' + cur.artist + '}');
+    if (cur.key) head.push('{key:' + cur.key + '}');
+    if (parseInt(cur.capo, 10) > 0) head.push('{comment:Capo ' + parseInt(cur.capo, 10) + '}');
+    const rest = body.join('\n').replace(/^\n+/, '');
+    return (head.length ? head.join('\n') + '\n\n' : '') + rest;
+  };
+
+  const FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  const PITCH = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 };
+  function shiftName(name, n) {
+    const tp = x => { const i = PITCH[x]; return i === undefined ? x : FLAT[(i + n + 120) % 12]; };
+    return name.replace(/^([A-G][#b]?)/, m => tp(m)).replace(/\/([A-G][#b]?)$/, (m, r) => '/' + tp(r));
+  }
+  /**
+   * 譜面のコードを n 半音上げる（フラット表記）。キーも移し、カポ（半音下げ）の行は外す。
+   * 「原曲キーで出力する」用：カポ n の形で書かれた譜面を、実際に鳴っている高さの名前にする
+   */
+  SH.transpose = function (text, n) {
+    n = ((Math.round(n) % 12) + 12) % 12;
+    if (!n) return text;
+    const out = [];
+    for (const line of String(text).replace(/\r/g, '').split('\n')) {
+      const x = metaOf(line);
+      if (x && (x.k === 'capo' || x.k === 'tune')) continue;
+      if (x && x.k === 'key') { out.push('{key:' + shiftName(norm(x.v), n) + '}'); continue; }
+      if (DIRECTIVE.test(line.trim())) { out.push(line); continue; }
+      out.push(line.replace(/\[([^\]]+)\]/g, (all, c) => { const t = norm(c).trim(); return CHORD.test(t) || PCH.test(t) ? '[' + shiftName(t, n) + ']' : all; }));
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
+  };
+
+  // ================================================================ PDF の文字情報
+  /**
+   * PDF から取り出した文字（文字のまとまりと位置）を、スクショの読み取り結果と同じ形のページにする。
+   * こうしておくと、コード行と歌詞行の組み合わせ・コードの位置合わせ・曲名の読み取りに、スクショと同じ手順が使える。
+   * 文字の位置は PDF に書いてあるものなので、スクショより正確に合う。
+   * 2 段組のページは、左の段・右の段の順に分ける
+   * @param {{str:string, x:number, y:number, w:number, h:number}[]} runs
+   *   x＝左端、y＝文字の下の線（ベースライン。ページの上端が 0）、w＝幅、h＝文字の大きさ
+   * @param {number} W ページの幅
+   * @param {number} H ページの高さ
+   * @returns {{W:number, H:number, lines:object[]}[]}
+   */
+  SH.pagesFromPdfText = function (runs, W, H) {
+    // 同じ文字を少しずらして 2 度描いた太字（擬似ボールド）は 1 回分にする
+    const seen = [], rs = [];
+    for (const r of runs || []) {
+      const str = String(r.str == null ? '' : r.str);
+      if (!str.trim() || !(r.h > 0)) continue;
+      if (seen.some(q => q.str === str && Math.abs(q.x - r.x) < 0.12 * r.h && Math.abs(q.y - r.y) < 0.12 * r.h)) continue;
+      const wt = [...str].reduce((a, c) => a + weight(c), 0) || 1;
+      const run = { str, x: r.x, y: r.y, h: r.h, w: r.w > 0 ? r.w : wt * r.h };
+      seen.push(run); rs.push(run);
+    }
+    if (!rs.length) return [];
+    // 行に分ける：ベースラインが近いものを同じ行に
+    const toLines = list => {
+      const sorted = list.slice().sort((a, b) => a.y - b.y || a.x - b.x), lines = [];
+      for (const r of sorted) {
+        const ln = lines[lines.length - 1];
+        if (ln && Math.abs(r.y - ln.y) <= 0.35 * Math.max(r.h, ln.h)) { ln.runs.push(r); ln.y = median(ln.runs.map(q => q.y)); ln.h = median(ln.runs.map(q => q.h)); }
+        else lines.push({ y: r.y, h: r.h, runs: [r] });
+      }
+      return lines;
+    };
+    // 2 段組：ページの中ほどに、どの行の文字もかからない縦の帯があり、その右側の行の左端がそろっている
+    const all = toLines(rs);
+    let split = null;
+    if (all.length >= 8 && W > 0) {
+      const N = 240, cover = new Uint16Array(N);
+      for (const ln of all) {
+        const hit = new Uint8Array(N);
+        for (const r of ln.runs) { const a = Math.max(0, Math.floor(r.x / W * N)), b = Math.min(N - 1, Math.floor((r.x + r.w) / W * N)); for (let i = a; i <= b; i++) hit[i] = 1; }
+        for (let i = 0; i < N; i++) cover[i] += hit[i];
+      }
+      const allow = Math.max(1, Math.floor(all.length * 0.06)); // 段をまたぐ見出しなど
+      let best = null, st = -1;
+      for (let i = Math.floor(N * 0.3); i <= Math.ceil(N * 0.7); i++) {
+        const free = i < Math.ceil(N * 0.7) && cover[i] <= allow;
+        if (free && st < 0) st = i;
+        else if (!free && st >= 0) { if (!best || i - st > best[1] - best[0]) best = [st, i]; st = -1; }
+      }
+      if (best && best[1] - best[0] >= N * 0.025) {
+        const gx = (best[0] + best[1]) / 2 / N * W;
+        const firstRight = all.map(ln => ln.runs.filter(r => r.x >= gx).map(r => r.x)).filter(a => a.length).map(a => Math.min(...a));
+        const nLeft = all.filter(ln => ln.runs.some(r => r.x + r.w <= gx)).length;
+        if (firstRight.length >= 4 && nLeft >= 4) {
+          const edge = Math.min(...firstRight);
+          if (firstRight.filter(x => x - edge < 0.02 * W).length * 2 >= firstRight.length) split = gx;
+        }
+      }
+    }
+    const build = list => {
+      const lines = [];
+      for (const ln of toLines(list)) {
+        // 文字ごとの位置：まとまりの幅を、文字の幅の比（全角 1・半角 0.55・空白 0.3）で分ける
+        const chars = [];
+        for (const r of ln.runs.slice().sort((a, b) => a.x - b.x)) {
+          const cs = [...r.str], tot = cs.reduce((a, c) => a + weight(c), 0) || 1; let acc = 0;
+          for (const c of cs) { const x0 = r.x + r.w * acc / tot; acc += weight(c); chars.push({ c, x0, x1: r.x + r.w * acc / tot }); }
+        }
+        const h = ln.h, y0 = ln.y - 0.82 * h, y1 = ln.y + 0.10 * h, sy0 = ln.y - 0.80 * h, sy1 = ln.y + 0.08 * h;
+        const words = []; let cur = null, prev = null;
+        for (const ch of chars) {
+          if (!ch.c.trim()) { cur = null; continue; }
+          if (!cur || (prev && ch.x0 - prev.x1 > 0.25 * h)) { cur = { text: '', conf: 100, bbox: { x0: ch.x0, y0, x1: ch.x1, y1 }, symbols: [] }; words.push(cur); }
+          cur.text += ch.c; cur.bbox.x1 = Math.max(cur.bbox.x1, ch.x1);
+          cur.symbols.push({ text: ch.c, bbox: { x0: ch.x0, y0: sy0, x1: ch.x1, y1: sy1 } });
+          prev = ch;
+        }
+        if (!words.length) continue;
+        // 文字のまとまり（空白で切れた区間）の左右端
+        const ink = [];
+        for (const w of words) { if (ink.length && w.bbox.x0 - ink[ink.length - 1][1] < 0.4 * h) ink[ink.length - 1][1] = w.bbox.x1; else ink.push([w.bbox.x0, w.bbox.x1]); }
+        lines.push({ text: words.map(w => w.text).join(' '), conf: 100, bbox: { x0: words[0].bbox.x0, y0, x1: Math.max(...words.map(w => w.bbox.x1)), y1 }, words, ink });
+      }
+      return { W, H, lines, pdf: true };
+    };
+    if (split == null) return [build(rs)];
+    // 段をまたぐ行（見出しなど）は左の段に入れる
+    const left = [], right = [];
+    for (const ln of all) {
+      const crosses = ln.runs.some(r => r.x < split && r.x + r.w > split);
+      for (const r of ln.runs) (crosses || r.x + r.w / 2 < split ? left : right).push(r);
+    }
+    return [build(left), build(right)].filter(pg => pg.lines.length);
+  };
+
+  // ================================================================ 複数の材料をまとめる
+  const lyricOf = t => norm(t).replace(/\[[^\]]*\]/g, '').replace(/[\s|｜]/g, '');
+  const chordsOf = t => (norm(t).match(/\[[^\]]*\]/g) || []);
+  /** 2 つの行が同じ内容か（別の材料どうしの突き合わせ）。歌詞があれば歌詞で、コードだけの行はコードの並びで比べる */
+  function sameContent(a, b) {
+    const da = DIRECTIVE.exec(a.trim()), db = DIRECTIVE.exec(b.trim());
+    if (da || db) return !!(da && db) && da[1].toLowerCase() === db[1].toLowerCase() && similar(da[2], db[2]) >= 0.75;
+    const la = lyricOf(a), lb = lyricOf(b);
+    if (la.length >= 3 || lb.length >= 3) return la.length >= 3 && lb.length >= 3 && similar(la, lb) >= 0.75;
+    const ca = chordsOf(a).join(''), cb = chordsOf(b).join('');
+    return ca === cb && chordsOf(a).length >= 2;
+  }
+  const realChords = t => chordsOf(t).filter(c => c !== '[?]').length;
+
+  /**
+   * 複数の材料（テキスト・PDF・スクショ）から作った譜面を、1 つの譜面にまとめる。
+   *  - 曲の情報（曲名・歌手・キー・カポ）は、先に出てきたものを使う
+   *  - 一方の内容がもう一方にほぼ含まれているとき（少ないほうの材料の 8 割以上の行が、同じ順番で相手にもある）は、
+   *    同じ曲を別の形で渡されたものとみて、行を突き合わせて 1 回分にまとめる。同じ行は、コードが多く書かれている
+   *    材料のものを採る（コードのない行は、もう一方から補う）
+   *  - 前の材料の終わりと次の材料の始まりが同じ行なら、その重なりを 1 回分にする
+   *  - どちらでもなければ、選んだ順につなぐ（1 番と 2 番を別々に渡したときなど。サビが同じでも混ぜない）
+   * @param {string[]} texts ChordWiki の書式の譜面
+   * @returns {{text:string, merged:number}} merged：突き合わせて 1 回分にした行の数
+   */
+  SH.mergeSheets = function (texts) {
+    const meta = { title: '', artist: '', key: '', capo: '' };
+    const parts = [];
+    for (const t of texts || []) {
+      const rows = []; let blank = false;
+      for (const line of String(t == null ? '' : t).replace(/\r/g, '').split('\n')) {
+        const x = metaOf(line);
+        if (x && x.k in meta) { if (!meta[x.k]) meta[x.k] = x.v; continue; }
+        if (!line.trim()) { blank = rows.length > 0; continue; }
+        rows.push({ text: line.replace(/\s+$/, ''), blank }); blank = false;
+      }
+      if (rows.length) parts.push(rows);
+    }
+    let acc = [], merged = 0;
+    for (const B of parts) {
+      if (!acc.length) { acc = B.slice(); continue; }
+      const A = acc, n = A.length, m = B.length;
+      // 最長共通部分列（同じ内容の行を、順番を保って対応づける）
+      const same = Array.from({ length: n }, (_, i) => B.map(b => sameContent(A[i].text, b.text)));
+      const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = same[i][j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+      const pairs = [];
+      for (let i = 0, j = 0; i < n && j < m;) { if (same[i][j]) { pairs.push([i, j]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+      if (pairs.length >= 2 && pairs.length >= 0.8 * Math.min(n, m)) {
+        // 同じ曲の内容：行を突き合わせる。対応のついた行は、コードの多い材料のものを採る
+        const ca = pairs.reduce((s, [i]) => s + realChords(A[i].text), 0), cb = pairs.reduce((s, [, j]) => s + realChords(B[j].text), 0);
+        const preferB = cb > ca;
+        const pick = (a, b) => {
+          const na = realChords(a.text), nb = realChords(b.text);
+          const useB = na === 0 && nb > 0 ? true : nb === 0 && na > 0 ? false : preferB;
+          merged++;
+          return { text: useB ? b.text : a.text, blank: a.blank || b.blank };
+        };
+        const out = []; let i = 0, j = 0;
+        for (const [pi, pj] of pairs.concat([[n, m]])) {
+          // 対応のつかなかった行：数が同じなら、読み違いで食い違っただけの同じ行とみて 1 回分にする
+          if (pi - i === pj - j) while (i < pi) out.push(pick(A[i++], B[j++]));
+          while (i < pi) out.push(A[i++]);
+          while (j < pj) out.push(B[j++]);
+          if (pi < n) { out.push(pick(A[pi], B[pj])); i = pi + 1; j = pj + 1; }
+        }
+        acc = out; continue;
+      }
+      // 前の終わりと次の始まりの重なり
+      let ov = 0;
+      for (let k = Math.min(n, m); k >= 1 && !ov; k--) {
+        let ok = true;
+        for (let q = 0; q < k && ok; q++) ok = sameContent(A[n - k + q].text, B[q].text);
+        if (ok && (k >= 2 || lyricOf(B[0].text).length >= 6)) ov = k;
+      }
+      merged += ov;
+      const rest = B.slice(ov);
+      if (rest.length) rest[0] = { ...rest[0], blank: true };
+      acc = A.concat(rest);
+    }
+    const head = [];
+    if (meta.title) head.push('{title:' + meta.title + '}');
+    if (meta.artist) head.push('{subtitle:' + meta.artist + '}');
+    if (meta.key) head.push('{key:' + meta.key + '}');
+    if (parseInt(meta.capo, 10) > 0) head.push('{comment:Capo ' + parseInt(meta.capo, 10) + '}');
+    const body = [];
+    acc.forEach((r, i) => { if (r.blank && i) body.push(''); body.push(r.text); });
+    const text = (head.concat(head.length && body.length ? [''] : [], body)).join('\n');
+    return { text: text ? text + '\n' : '', merged };
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = SH;

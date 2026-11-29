@@ -119,11 +119,13 @@
   // ---------------------------------------------------------------- 歌詞つき譜面の解析
   /**
    * 歌詞つきの ChordWiki 譜面（[C]歌詞…）を行ごとに分解し、割り付け用のコード列（blocks）を作る。
-   * コードだけの行の「×2」は展開する。[?] は「何のコードでも入る枠」として残す
+   * コードだけの行の「×2」は展開する。[?] は「何のコードでも入る枠」として残す。
+   * 時刻（{comment:0:09}）があれば、続くコードのある行の位置の目安として持たせる（出力には書かない）
    */
   FW.parseSheet = function (text) {
     const meta = { title: '', subtitle: '', key: '', capo: null, bpmHint: null };
     const lines = [];
+    let pt = null; // 直前に書かれていた時刻（次のコードのある行に持たせる）
     for (const raw of text.replace(/\r/g, '').split('\n')) {
       const line = raw.replace(/\s+$/, '');
       if (!line.trim()) { lines.push({ kind: 'blank' }); continue; }
@@ -138,7 +140,12 @@
           const bp = /BPM\s*[約≒~〜]?\s*(\d+(?:\.\d+)?)/i.exec(norm(v));
           if (cp) meta.capo = +(cp[1] || cp[2]);
           else if (bp) { if (meta.bpmHint === null) meta.bpmHint = +bp[1]; }
-          else if (!/^\d{1,2}:\d{2}/.test(v)) lines.push({ kind: 'section', label: v });
+          else {
+            // 時刻（{comment:0:09}）は、続く行を置く位置の目安にする（出力には書かない）
+            const tm = /^(\d{1,2}):(\d{2})(?:\.(\d+))?$/.exec(v);
+            if (tm) pt = (+tm[1]) * 60 + (+tm[2]) + (tm[3] ? +('0.' + tm[3]) : 0);
+            else if (!/^\d{1,2}:\d{2}/.test(v)) lines.push({ kind: 'section', label: v });
+          }
         } else lines.push({ kind: 'other', raw: line });
         continue;
       }
@@ -157,11 +164,12 @@
       const textAll = lead + segs.map(s => s.text).join('');
       const rp = /[(（]?\s*[x×X✕]\s*(\d)\s*[)）]?\s*$/.exec(norm(textAll).trim());
       const chordOnly = !norm(textAll).replace(/[(（]?\s*[x×X✕]\s*\d\s*[)）]?\s*$/, '').replace(/[\s|｜\/%\-]/g, '');
-      lines.push({ kind: chordOnly ? 'chords' : 'lyric', lead, segs, rep: chordOnly && rp ? +rp[1] : 1 });
+      lines.push({ kind: chordOnly ? 'chords' : 'lyric', lead, segs, rep: chordOnly && rp ? +rp[1] : 1, time: pt });
+      pt = null;
     }
     // 割り付け用：歌詞行・コード行を 1 ブロックずつ。補う枠を置ける位置（段落の頭・最初・最後）
     const blocks = [], gaps = [0];
-    let k = 0, paraStart = true;
+    let k = 0, paraStart = true, hasTimes = false;
     lines.forEach((ln, li) => {
       if (ln.kind === 'blank' || ln.kind === 'section') { paraStart = true; return; }
       if (ln.kind !== 'lyric' && ln.kind !== 'chords') return;
@@ -172,11 +180,14 @@
       if ((paraStart || ln.kind === 'chords') && k > 0) gaps.push(k);
       paraStart = ln.kind === 'chords'; // コードだけの行（イントロ等）の後ろも区切り
       ln.block = blocks.length;
-      blocks.push({ time: null, chords });
+      blocks.push({ time: ln.time == null ? null : ln.time, chords });
+      if (ln.time != null) hasTimes = true;
       k += chords.length;
     });
     gaps.push(k);
-    return { meta, lines, blocks, gaps: [...new Set(gaps)], hasTimes: false, bpmHint: meta.bpmHint, title: meta.title, subtitle: meta.subtitle, key: meta.key };
+    // timeSpread:false＝時刻は「この時刻から次の時刻までの間に置く」目安にだけ使う。譜面にない間奏などが間に入るので、
+    // コードが時間の中に均等に並ぶとは見なさない
+    return { meta, lines, blocks, gaps: [...new Set(gaps)], hasTimes, timeSpread: false, bpmHint: meta.bpmHint, title: meta.title, subtitle: meta.subtitle, key: meta.key };
   };
 
   // ---------------------------------------------------------------- 信号処理の部品
@@ -436,20 +447,23 @@
     // 並び順どおりのコード列と、それぞれの時間窓
     const seq = [];
     const blocks = parsed.blocks;
-    for (let b = 0; b < blocks.length; b++) {
-      const blk = blocks[b];
-      const t0 = blk.time == null ? 0 : blk.time;
-      const nextT = blocks.slice(b + 1).find(x => x.time != null);
+    // 時刻つきのブロックと、それに続く時刻なしのブロック（同じ見出しの下の歌詞行など）は、
+    // 次の時刻までの時間をまとめて分け合う
+    const groups = [];
+    blocks.forEach((blk, b) => { if (blk.time != null || !groups.length) groups.push({ time: blk.time, idx: [b] }); else groups[groups.length - 1].idx.push(b); });
+    groups.forEach((g, gi) => {
+      const t0 = g.time == null ? 0 : g.time;
+      const nextT = groups.slice(gi + 1).find(x => x.time != null);
       const t1 = nextT ? nextT.time : an.duration;
-      const timed = blk.time != null && parsed.hasTimes;
-      const wsum = blk.chords.reduce((s, c) => s + c.weight, 0);
+      const timed = g.time != null && parsed.hasTimes, spread = timed && parsed.timeSpread !== false;
+      const wsum = g.idx.reduce((s, b) => s + blocks[b].chords.reduce((u, c) => u + c.weight, 0), 0);
       let acc = 0;
-      for (const c of blk.chords) {
+      for (const b of g.idx) for (const c of blocks[b].chords) {
         const es = t0 + (t1 - t0) * acc / wsum; acc += c.weight;
         const ee = t0 + (t1 - t0) * acc / wsum;
-        seq.push({ name: c.name, ref: c.ref, block: b, ws: timed ? t0 - tol : -1e9, we: timed ? t1 + tol : 1e9, es: timed ? es : -1e9, ee: timed ? ee : 1e9 });
+        seq.push({ name: c.name, ref: c.ref, block: b, ws: timed ? t0 - tol : -1e9, we: timed ? t1 + tol : 1e9, es: spread ? es : -1e9, ee: spread ? ee : 1e9 });
       }
-    }
+    });
     const K = seq.length;
     if (!K || !M) throw new Error('コードまたは拍が見つかりません');
     // 拍ごと・コードごとの一致度
