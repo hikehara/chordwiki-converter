@@ -516,6 +516,8 @@ async function readSources(typed,pg){
   const lyr=body.filter(l=>/[぀-鿿A-Za-z]/.test(l.replace(/\[[^\]]*\]/g,''))).length;
   const nch=(text.match(/\[[^\]]+\]/g)||[]).length,unk=(text.match(/\[\?\]/g)||[]).length,unread=body.filter(l=>/\]…/.test(l)).length;
   let note='読み取りました（'+said.join('・')+'）：歌詞 '+lyr+' 行・コード '+nch+' 個';
+  // どのファイルを読んだのかを、取り違えに気づけるよう名前で示す
+  if(S.docs.length)note+='・読み取ったファイル：'+S.docs.map(f=>f.name).join('、');
   if(unk)note+='（読めなかったコード '+unk+' 個は [?]）';
   if(unread)note+='・歌詞が読めなかった行 '+unread+'（… と表示）';
   if(mg.merged)note+='・材料どうしで重なっていた '+mg.merged+' 行は 1 回分にまとめました';
