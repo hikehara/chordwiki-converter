@@ -3,6 +3,7 @@
  *
  *  - SH.fromOcr：スクショの読み取り結果（OCR）→ 譜面
  *  - SH.pagesFromPdfText：PDF の文字情報 → スクショの読み取り結果と同じ形のページ（→ SH.fromOcr へ）
+ *  - SH.takeChordWikiText：PDF の中に ChordWiki の書式で書かれた行があれば、そのまま取り出す
  *  - SH.fromPlain：コード行＋歌詞行のテキスト → 譜面
  *  - SH.mergeSheets：複数の材料から作った譜面を 1 つにまとめる
  *  - SH.withMeta／SH.transpose：曲の情報の差し替えと移調
@@ -651,7 +652,18 @@
   SH.fromOcr = function (pages, opts) {
     const meta = { title: '', artist: '', capo: null, key: '' };
     const per = pages.map((p, i) => pageToItems(p, i === 0, meta));
-    const items = opts && opts.join === 'concat' ? per.reduce((a, x, i) => { if (i && x.length) x[0] = { ...x[0], para: true }; return a.concat(x); }, []) : joinPages(per);
+    const chordSeq = t => (t.match(/\[[^\]]*\]/g) || []).join('');
+    const items = opts && opts.join === 'concat' ? per.reduce((a, x, i) => {
+      x = x.slice();
+      // 印刷でページの境目にかかった行は、次のページに送られたうえで、前のページの下端にもコードの段だけが
+      // 描かれることがある。同じコードの並びが「前のページの最後」と「次のページの最初」にあれば、前のほうを除く
+      if (a.length && x.length) {
+        const last = a[a.length - 1], first = x[0], cs = chordSeq(last.text);
+        if (cs && cs === chordSeq(first.text) && last.yRel > 0.85 && first.yRel < 0.08 && (last.kind === 'chords' || last.text === first.text)) a = a.slice(0, -1);
+      }
+      if (i && x.length) x[0] = { ...x[0], para: true };
+      return a.concat(x);
+    }, []) : joinPages(per);
     const out = [];
     if (meta.title) out.push('{title:' + meta.title + '}');
     if (meta.artist) out.push('{subtitle:' + meta.artist + '}');
@@ -875,6 +887,47 @@
     return [build(left), build(right)].filter(pg => pg.lines.length);
   };
 
+  // ================================================================ PDF の中の ChordWiki 形式のテキスト
+  const bracketChords = t => (norm(t).match(/\[([^\]]+)\]/g) || []).filter(b => { const c = b.slice(1, -1).trim(); return c === '?' || isNC(c) || CHORD.test(c) || PCH.test(c); });
+  /**
+   * PDF のページの中から、ChordWiki の書式で書かれた行のまとまり（[C]歌詞・{title:…}・| [C] | [G] | が、
+   * 同じ左端・同じ文字の大きさで 3 行以上並んだところ）を取り出す。
+   * そういう行は位置から組み立て直す必要がなく、書いてあるとおりに使える。たとえば ChordWiki の編集画面を
+   * 印刷した PDF では、プレビューには歌詞が印刷されないが、編集欄に写っている分には歌詞が入っている
+   * @param {{W:number, H:number, lines:object[]}[]} pages SH.pagesFromPdfText の結果
+   * @returns {{pages:object[], text:string, lines:number}} pages：取り出した行を除いたページ。text：取り出したテキスト
+   */
+  SH.takeChordWikiText = function (pages) {
+    const outPages = [], texts = []; let count = 0;
+    for (const pg of pages || []) {
+      const ls = pg.lines || [], hOf = l => l.bbox.y1 - l.bbox.y0;
+      const near = (a, b) => Math.abs(a.bbox.x0 - b.bbox.x0) < 1.2 * hOf(b) && Math.abs(hOf(a) - hOf(b)) < 0.15 * hOf(b);
+      const cand = ls.filter(l => { const t = norm(l.text).trim(); return DIRECTIVE.test(t) || bracketChords(t).length > 0; });
+      const gone = new Set(), seen = new Set();
+      for (const c of cand) {
+        if (seen.has(c)) continue;
+        const grp = cand.filter(d => near(d, c));
+        grp.forEach(d => seen.add(d));
+        if (grp.length < 3) continue;
+        // まとまりの縦の範囲にある、同じ左端・同じ大きさの行（括弧のない歌詞だけの行や見出しも含む）
+        const y0 = Math.min(...grp.map(d => d.bbox.y0)), y1 = Math.max(...grp.map(d => d.bbox.y1));
+        const mem = ls.filter(l => !gone.has(l) && near(l, c) && l.bbox.y0 >= y0 - 0.2 * hOf(c) && l.bbox.y1 <= y1 + 0.2 * hOf(c)).sort((a, b) => a.bbox.y0 - b.bbox.y0);
+        const gaps = []; for (let i = 1; i < mem.length; i++) gaps.push(mem[i].bbox.y0 - mem[i - 1].bbox.y0);
+        const pitch = median(gaps) || hOf(c) * 1.5;
+        const rows = [];
+        mem.forEach((l, i) => {
+          if (i && l.bbox.y0 - mem[i - 1].bbox.y0 > 1.5 * pitch) rows.push('');
+          const t = l.words.map(w => w.text).join(' '), sec = sectionOf(t);
+          rows.push(sec ? '{comment:' + sec + '}' : t); // 見出しだけの行（「バース」など）は見出しに
+          gone.add(l);
+        });
+        texts.push(rows.join('\n')); count += mem.length;
+      }
+      outPages.push(gone.size ? { ...pg, lines: ls.filter(l => !gone.has(l)) } : pg);
+    }
+    return { pages: outPages, text: texts.join('\n\n'), lines: count };
+  };
+
   // ================================================================ 複数の材料をまとめる
   const lyricOf = t => norm(t).replace(/\[[^\]]*\]/g, '').replace(/[\s|｜]/g, '');
   const chordsOf = t => (norm(t).match(/\[[^\]]*\]/g) || []);
@@ -895,6 +948,8 @@
    *  - 一方の内容がもう一方にほぼ含まれているとき（少ないほうの材料の 8 割以上の行が、同じ順番で相手にもある）は、
    *    同じ曲を別の形で渡されたものとみて、行を突き合わせて 1 回分にまとめる。同じ行は、コードが多く書かれている
    *    材料のものを採る（コードのない行は、もう一方から補う）
+   *  - 一方がコードだけ（歌詞なし）で、もう一方の歌詞つきの行と同じコードの並びを持つときは、その区間を
+   *    歌詞つきの行で置き換える（行の区切り方が違っていてもよい。コードの並びで照らし合わせる）
    *  - 前の材料の終わりと次の材料の始まりが同じ行なら、その重なりを 1 回分にする
    *  - どちらでもなければ、選んだ順につなぐ（1 番と 2 番を別々に渡したときなど。サビが同じでも混ぜない）
    * @param {string[]} texts ChordWiki の書式の譜面
@@ -913,9 +968,40 @@
       }
       if (rows.length) parts.push(rows);
     }
+    // コードの並びでの照らし合わせ（歌詞つきの行 × コードだけの行）
+    const isDir = t => DIRECTIVE.test(t.trim());
+    const hasLyric = r => !isDir(r.text) && /[\u3040-\u9fffA-Za-z]/.test(lyricOf(r.text).replace(/[(（]?[x×X✕]\d[)）]?/g, ''));
+    const toks = rows => { const o = []; rows.forEach((r, i) => { if (!isDir(r.text)) for (const b of chordsOf(r.text)) { const c = b.slice(1, -1).trim(); if (c && c !== '?') o.push({ c, i }); } }); return o; };
+    const findSeq = (hay, nee) => { outer: for (let p = 0; p + nee.length <= hay.length; p++) { for (let k = 0; k < nee.length; k++) if (hay[p + k].c !== nee[k].c) continue outer; return p; } return -1; };
+    /** X のコードだけの区間（歌詞なし）を、同じコードの並びを持つ Y（歌詞つき）の行で置き換える。できなければ null */
+    const overlay = (X, Y) => {
+      const tx = toks(X), ty = toks(Y);
+      if (ty.length < 4 || ty.length > tx.length || !Y.some(hasLyric)) return null;
+      const p = findSeq(tx, ty);
+      if (p < 0) return null;
+      let r0 = tx[p].i; const r1 = tx[p + ty.length - 1].i;
+      if (X.slice(r0, r1 + 1).some(hasLyric)) return null;
+      // 区間のすぐ上にある見出しが、Y の先頭の見出しと同じなら、それも置き換える（見出しを二重にしない）
+      const lead0 = tx.some((t, k) => k < p && t.i === r0);
+      const heads = []; for (const r of Y) { if (isDir(r.text)) heads.push(r.text); else break; }
+      while (!lead0 && r0 > 0 && isDir(X[r0 - 1].text) && heads.some(h => sameContent(h, X[r0 - 1].text))) r0--;
+      const name = t => '[' + t.c + ']';
+      const lead = tx.filter((t, k) => k < p && t.i === tx[p].i).map(name), tail = tx.filter((t, k) => k >= p + ty.length && t.i === r1).map(name);
+      const out = X.slice(0, r0);
+      if (lead.length) out.push({ text: lead.join(' '), blank: X[r0].blank });
+      Y.forEach((r, k) => out.push(k === 0 && !lead.length ? { ...r, blank: r.blank || X[r0].blank } : r));
+      if (tail.length) out.push({ text: tail.join(' '), blank: false });
+      return { rows: out.concat(X.slice(r1 + 1)), n: r1 - r0 + 1 };
+    };
+    /** コードだけの Y が、X のコードの並びにそっくり含まれるか（足すものがない） */
+    const inside = (X, Y) => { const ty = toks(Y); return ty.length >= 4 && !Y.some(hasLyric) && findSeq(toks(X), ty) >= 0; };
     let acc = [], merged = 0;
     for (const B of parts) {
       if (!acc.length) { acc = B.slice(); continue; }
+      const laid = overlay(acc, B) || overlay(B, acc);
+      if (laid) { acc = laid.rows; merged += laid.n; continue; }
+      if (inside(acc, B)) { merged += B.length; continue; }
+      if (inside(B, acc)) { merged += acc.length; acc = B.slice(); continue; }
       const A = acc, n = A.length, m = B.length;
       // 最長共通部分列（同じ内容の行を、順番を保って対応づける）
       const same = Array.from({ length: n }, (_, i) => B.map(b => sameContent(A[i].text, b.text)));

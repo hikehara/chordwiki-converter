@@ -100,7 +100,7 @@ audio{width:100%}
 </head>
 <body>
 <main>
-<header><h1>ChordWiki 変換ツール</h1><p class="ver" id="ver">版 8（2026-11-29）</p>
+<header><h1>ChordWiki 変換ツール</h1><p class="ver" id="ver">版 9（2026-12-02）</p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section aria-labelledby="h1s">
@@ -160,6 +160,7 @@ audio{width:100%}
 <li>読み違いや位置のずれは「2. 譜面」の欄で直して、もう一度「ChordWiki に変換」を押してください（材料を選び直さないかぎり、読み取りはやり直しません）。</li>
 <li>テキストは、[C]歌詞 の形でも、コード行のすぐ下に歌詞行を書いた形でも読めます。コード行の位置は文字幅（全角=2・半角=1）で合わせます。</li>
 <li>PDF は、文字が入っているものは文字と位置をそのまま使います。スキャンした PDF（画像だけ）は、スクショと同じ方法で読み取ります。</li>
+<li>ChordWiki のページを印刷した PDF には、歌詞の文字が入りません（コードと見出しだけになります）。歌詞も入れたいときは、ChordWiki の編集画面のテキストを全部コピーして「2. 譜面」に貼り付けるか、画面のスクショを選んでください。</li>
 <li>スクショと、スキャンした PDF の読み取りは、初回だけ約13MBの部品を読み込みます（2回目からはオフラインでも動きます）。スクロールして撮った複数枚の重なりは、自動で1回分にまとめます。</li>
 <li>音源を加えると、コードだけの行（イントロなど）を小節に割って書き（例：| [C] | [G] | [Am] [F] |）、譜面にないイントロ・間奏・アウトロを音から推定して差し込みます。「×2」は展開し、[?] は音から推定したコードで埋めます。歌詞行のコードは譜面のままです。</li>
 <li>時刻（{comment:0:09} など）が書いてある譜面は、時刻を置く位置の目安に使います。歌詞のない時刻入りのコード表は、1 行 4 小節の小節表にします。</li>
@@ -370,8 +371,11 @@ async function getPdfjs(){
 const MAX_SCAN_PAGES=40;
 /**
  * PDF を譜面にする。文字が入っているページは文字と位置をそのまま使い、
- * 文字のないページ（スキャン）は画像にしてスクショと同じ方法で読み取る
- * @returns {{text:string, pages:number, scanned:number, skipped:number}}
+ * 文字のないページ（スキャン）は画像にしてスクショと同じ方法で読み取る。
+ * ChordWiki の書式で書かれた行（[C]歌詞 など）が入っていれば、その行は書いてあるとおりに使う
+ * @returns {{text:string, pages:number, scanned:number, skipped:number, srcLines:number, noLyrics:boolean, chordwiki:boolean}}
+ *   srcLines：ChordWiki の書式のまま読めた行数。noLyrics：コードはあるのに歌詞の文字が入っていない。
+ *   chordwiki：ChordWiki を印刷した PDF（印刷のとき歌詞が省かれる）
  */
 async function readPdf(file,report){
   const lib=await getPdfjs();
@@ -394,9 +398,12 @@ async function readPdf(file,report){
       infos.push({page,vp,runs,chars:runs.reduce((a,r)=>a+r.str.replace(/\s/g,'').length,0)});
     }
     let fromText=infos.map(pi=>pi.chars>=20?SH.pagesFromPdfText(pi.runs,pi.vp.width,pi.vp.height):null);
+    // ChordWiki の書式で書かれた行（編集欄の中身など）は、位置から組み立て直さず、書いてあるとおりに使う
+    const srcTexts=[];let srcLines=0;
+    fromText=fromText.map(pgs=>{if(!pgs)return pgs;const t=SH.takeChordWikiText(pgs);if(t.lines){srcTexts.push(t.text);srcLines+=t.lines;}return t.pages;});
     // 文字は入っているのに譜面として読めない（文字化けなど）ときは、全ページを画像として読み取る
     const tp=fromText.filter(Boolean).flat();
-    if(tp.length&&!SH.fromOcr(tp,{join:'concat'}).items.length)fromText=fromText.map(()=>null);
+    if(tp.length&&!srcLines&&!SH.fromOcr(tp,{join:'concat'}).items.length)fromText=fromText.map(()=>null);
     const pages=[];let scanned=0,skipped=0;
     const nScan=fromText.filter(x=>!x).length;
     for(let i=0;i<infos.length;i++){
@@ -427,12 +434,20 @@ async function readPdf(file,report){
       pages.push(pg);
       scanned++;
     }
-    return {text:SH.fromOcr(pages,{join:'concat'}).text,pages:doc.numPages,scanned,skipped};
+    const lay=SH.fromOcr(pages,{join:'concat'});
+    // コードの段はあるのに歌詞の行が 1 つもない：歌詞の文字が入っていない PDF
+    const noLyrics=!scanned&&lay.items.filter(i=>i.kind==='chords').length>=4&&!lay.items.some(i=>i.kind==='lyric');
+    const chordwiki=infos.some(pi=>pi.runs.some(r=>/chordwiki\.org/i.test(r.str)));
+    // 書いてあるとおりに読めた行を先に置く（曲名なども、そちらを優先）。コードの並びが同じ区間は、歌詞つきの行に置き換わる
+    const text=srcLines?SH.mergeSheets([srcTexts.join('\n\n'),lay.text]).text:lay.text;
+    return {text,pages:doc.numPages,scanned,skipped,srcLines,noLyrics,chordwiki};
   }finally{try{await doc.destroy();}catch(e){}}
 }
 
 // ---- 画面
-const status=m=>{q('st').textContent=m;},status2=m=>{q('st2').textContent=m;},readNote=m=>{q('rst').textContent=m;};
+const status=m=>{q('st').textContent=m;},status2=m=>{q('st2').textContent=m;};
+// 読み取りの報告。warn は、材料に足りないものがあるときの注意（目立つ色で添える）
+const readNote=(m,warn)=>{const el=q('rst');el.textContent=m;if(warn){const b=document.createElement('b');b.textContent=warn;if(m)el.appendChild(document.createElement('br'));el.appendChild(b);}};
 const A=makeAnalyzer(),P=makePlayer('prev','au','grid');
 const S={docs:[],imgs:[],audio:null,readKey:null,title:''};
 const isPdf=f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf';
@@ -465,9 +480,13 @@ async function readSources(typed,pg){
   const plain=t=>SH.hasChordLines(t)?SH.fromPlain(t)+'\n':t;
   const prog=(p,m)=>{if(p==null)pg.removeAttribute('value');else pg.value=p;if(m)status(m);};
   if(typed.trim()){parts.push(plain(typed));said.push('貼り付けた譜面');}
-  let nTxt=0,nPdf=0,nPage=0,nScan=0,nSkip=0;
+  let nTxt=0,nPdf=0,nPage=0,nScan=0,nSkip=0;const warns=[];
   for(const f of S.docs){
-    if(isPdf(f)){const r=await readPdf(f,prog);parts.push(r.text);nPdf++;nPage+=r.pages;nScan+=r.scanned;nSkip+=r.skipped;}
+    if(isPdf(f)){
+      const r=await readPdf(f,prog);parts.push(r.text);nPdf++;nPage+=r.pages;nScan+=r.scanned;nSkip+=r.skipped;
+      if(r.noLyrics&&r.chordwiki)warns.push(f.name+'：ChordWiki を印刷した PDF で、歌詞の文字が入っていません（ChordWiki は、印刷するとコードと見出しだけになります）。'+(r.srcLines?'編集欄に写っていた '+r.srcLines+' 行ぶんだけ、歌詞つきで読み取りました。':'')+'歌詞をすべて入れるには、ChordWiki の編集画面のテキストを全部コピーして「2. 譜面」に貼り付けるか、画面のスクショを選んでください。');
+      else if(r.noLyrics)warns.push(f.name+'：この PDF には歌詞の文字が入っていません（コードだけを読み取りました）。歌詞も入れるには、歌詞の入ったテキストやスクショを一緒に選んでください。');
+    }
     else{
       prog(null,f.name+'：読み込んでいます…');
       const t=decodeText(await readBuf(f));
@@ -497,18 +516,21 @@ async function readSources(typed,pg){
   const lyr=body.filter(l=>/[぀-鿿A-Za-z]/.test(l.replace(/\[[^\]]*\]/g,''))).length;
   const nch=(text.match(/\[[^\]]+\]/g)||[]).length,unk=(text.match(/\[\?\]/g)||[]).length,unread=body.filter(l=>/\]…/.test(l)).length;
   let note='読み取りました（'+said.join('・')+'）：歌詞 '+lyr+' 行・コード '+nch+' 個';
+  // どのファイルを読んだのかを、取り違えに気づけるよう名前で示す
+  if(S.docs.length)note+='・読み取ったファイル：'+S.docs.map(f=>f.name).join('、');
   if(unk)note+='（読めなかったコード '+unk+' 個は [?]）';
   if(unread)note+='・歌詞が読めなかった行 '+unread+'（… と表示）';
   if(mg.merged)note+='・材料どうしで重なっていた '+mg.merged+' 行は 1 回分にまとめました';
   if(nSkip)note+='・画像の PDF は '+MAX_SCAN_PAGES+' ページまで読み取りました（残り '+nSkip+' ページは未読）';
   if(!text.trim())note='読み取りましたが、譜面（コード行と歌詞）が見つかりませんでした（'+said.join('・')+'）';
-  return {text,note};
+  return {text,note,warn:warns.join(' ')};
 }
 
 const capoLine=(capo,shift)=>capo?'{comment:Capo '+capo+'}':shift?'{comment:'+(shift<=7?'Capo '+shift:'半音'+(12-shift)+'下げ')+'}':'';
 async function run(){
   const btn=q('go'),pg=q('pg');
   btn.disabled=true;status2('');
+  let lacking=false; // いま読み取った材料に、歌詞の入っていない PDF があった
   try{
     // 1) 材料を読み取る（材料を選び直したときだけ）。欄に貼り付けてあった譜面も材料に数える
     const key=keyOf();
@@ -516,7 +538,7 @@ async function run(){
     if(key&&key!==S.readKey){
       pg.hidden=false;pg.removeAttribute('value');
       const r=await readSources(S.readKey===null?q('sheet').value:'',pg);
-      q('sheet').value=r.text;S.readKey=key;fitSheet();q('sheet').scrollTop=0;readNote(r.note);
+      q('sheet').value=r.text;S.readKey=key;fitSheet();q('sheet').scrollTop=0;readNote(r.note,r.warn);lacking=!!r.warn;
     }
     // 2) 譜面にする：コード行＋歌詞行の形なら [C]歌詞 の形へ。曲の情報は入力欄を優先
     let text=q('sheet').value;
@@ -561,6 +583,7 @@ async function run(){
     // 3) 原曲キーで出力：カポ（譜面に書いてある数。なければ音源から見つけた数）だけ半音上げる
     const up=orig?(sheet.meta.capo||shift||0):0;
     if(up){out=SH.transpose(out,up);msg+=`・半音 +${up} で移調しました`;}
+    if(lacking)msg+='。歌詞の入っていない PDF がありました（「2. 譜面」の下の説明を見てください）';
     q('out').value=out;status(msg);
   }catch(err){console.error(err);status(errText(err));}
   finally{btn.disabled=false;pg.hidden=true;}
