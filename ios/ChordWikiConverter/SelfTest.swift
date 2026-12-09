@@ -6,7 +6,28 @@ import WebKit
 /// テキスト・音源（アプリ → ページの受け渡し）・PDF・画像の読み取りを順に動かし、結果を 1 行で出力して終了する。
 /// ミュージックの曲を選ぶ画面そのものは、実機でしか確かめられない
 extension WebViewController {
+    private static var selfTestStarted = false
+
+    /// ページの読み込みが 90 秒たっても終わらなければ、そのことを出して終わる
+    func selfTestWatchPageLoad() {
+        print("CWSELFTEST-PROGRESS launched"); fflush(stdout)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) {
+            guard !Self.selfTestStarted else { return }
+            print("CWSELFTEST {\"error\":\"page did not finish loading in 90 s\"}"); fflush(stdout)
+            exit(1)
+        }
+    }
+
+    func selfTestLoadFailed(_ error: Error) {
+        guard ProcessInfo.processInfo.arguments.contains("-cwSelfTest") else { return }
+        print("CWSELFTEST {\"error\":\"page load failed: \(String(describing: error).replacingOccurrences(of: "\"", with: "'"))\"}"); fflush(stdout)
+        exit(1)
+    }
+
     func runSelfTest() {
+        guard !Self.selfTestStarted else { return }
+        Self.selfTestStarted = true
+        print("CWSELFTEST-PROGRESS page loaded"); fflush(stdout)
         // 確認用の音源：C G Am F を 2 小節ずつ（100 BPM、約 19 秒）
         let rate = 22050, beat = 0.6
         let chords: [[Double]] = [[130.81, 261.63, 329.63, 392.0], [98.0, 246.94, 293.66, 392.0], [110.0, 261.63, 329.63, 440.0], [87.31, 261.63, 349.23, 440.0]]
@@ -27,6 +48,15 @@ extension WebViewController {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("selftest.wav")
         try? MusicImporter.wavFile(pcm: pcm, sampleRate: rate, channels: 1).write(to: url)
         let path = selfTestRegister(url)
+
+        // 見張り：9 分たっても終わらなければ、その時点の画面の状態を出して終わる
+        DispatchQueue.main.asyncAfter(deadline: .now() + 540) { [weak self] in
+            self?.webView_callAsync("return JSON.stringify({timeout:true,status:document.getElementById('st').textContent,note:document.getElementById('rst').textContent,audio:document.getElementById('faudn').textContent,out:document.getElementById('out').value.slice(0,200)});", arguments: [:]) { result in
+                if case .success(let value) = result { print("CWSELFTEST " + ((value as? String) ?? "{\"timeout\":true}")) } else { print("CWSELFTEST {\"timeout\":true}") }
+                fflush(stdout)
+                exit(1)
+            }
+        }
 
         webView_callAsync(Self.selfTestScript, arguments: ["musicURL": path]) { result in
             let line: String
@@ -59,12 +89,14 @@ extension WebViewController {
       // 1) テキスト
       $('sheet').value = 'C           G\nまだ見ぬ街の地図をひらいて';
       out.text = await convert(20000); out.textOut = $('out').value;
+      window.webkit.messageHandlers.cwNative.postMessage({ type: 'selftest', step: 'text ' + out.text });
       // 2) 音源：アプリが用意した一時ファイルを、ミュージックから取り込んだときと同じ経路でページに渡す
       window.cwNativeEvent({ type: 'music', ok: true, url: musicURL, name: 'selftest.wav' });
       for (let i = 0; i < 100 && !/selftest\.wav/.test($('faudn').textContent); i++) await sleep(100);
       out.musicName = $('faudn').textContent;
       $('sheet').value = '[C] [G] [Am] [F]\n[C]あさの[G]ひかりが[Am]さして[F]くる';
       out.audio = await convert(180000); out.audioOut = $('out').value;
+      window.webkit.messageHandlers.cwNative.postMessage({ type: 'selftest', step: 'audio ' + out.audio });
       // 3) PDF（文字入り）：その場で小さな PDF を作って読ませる
       $('clr').click();
       const T = (x, y, size, s) => `BT /F1 ${size} Tf ${x} ${y} Td (${s}) Tj ET\n`;
@@ -79,6 +111,7 @@ extension WebViewController {
       pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
       setFiles('fdoc', [new File([pdf], 'selftest.pdf', { type: 'application/pdf' })]);
       out.pdf = await convert(90000); out.pdfOut = $('out').value; out.pdfNote = $('rst').textContent;
+      window.webkit.messageHandlers.cwNative.postMessage({ type: 'selftest', step: 'pdf ' + out.pdf });
       // 4) 画像（文字の読み取り）：その場で描いた画像を読ませる
       $('clr').click();
       const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 520;

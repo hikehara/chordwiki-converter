@@ -37,6 +37,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         if #available(iOS 16.4, *) { webView.isInspectable = true }
         view.addSubview(webView)
         webView.load(URLRequest(url: BundleSchemeHandler.home))
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-cwSelfTest") { selfTestWatchPageLoad() }
+        #endif
     }
 
     // MARK: ページとのやり取り
@@ -50,6 +53,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             UIPasteboard.general.string = msg["text"] as? String ?? ""
         case "share":
             share(name: msg["name"] as? String ?? "ChordWiki.txt", text: msg["text"] as? String ?? "")
+        #if DEBUG
+        case "selftest": // 自動の動作確認の途中経過
+            print("CWSELFTEST-PROGRESS " + (msg["step"] as? String ?? "")); fflush(stdout)
+        #endif
         default:
             break
         }
@@ -141,6 +148,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         if ProcessInfo.processInfo.arguments.contains("-cwSelfTest") { runSelfTest() }
         #endif
     }
+
+    #if DEBUG
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { selfTestLoadFailed(error) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { selfTestLoadFailed(error) }
+    #endif
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         webView.load(URLRequest(url: BundleSchemeHandler.home)) // 重い処理でページが落ちたら開き直す
