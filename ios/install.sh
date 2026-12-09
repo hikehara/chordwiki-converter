@@ -80,6 +80,12 @@ if ! xcodebuild -project ChordWikiConverter.xcodeproj -scheme ChordWikiConverter
       -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
       DEVELOPMENT_TEAM="$TEAM" build >"$LOG" 2>&1; then
   grep -E "error:" "$LOG" | sort -u | head -12 >&2
+  if grep -q -E "errSecInternalComponent|User interaction is not allowed" "$LOG"; then
+    stop "署名に使う鍵（キーチェーン）がロックされています。SSH（Termius など）経由で実行すると起きます。" \
+         "1) 次のコマンドを実行し、Mac のログインパスワードを入力する：" \
+         "     security unlock-keychain ~/Library/Keychains/login.keychain-db" \
+         "2) もう一度このコマンドを実行する（または、Mac の画面で「ターミナル」を開いて実行する）"
+  fi
   stop "アプリを作れませんでした（くわしい記録：$LOG）。" \
        "「No Account for Team」「No profiles」などと出ているときは、Xcode の「Settings…」→「Accounts」で Apple ID にサインインし直してください。" \
        "「bundle identifier … not available」と出ているときは、ios/README.md の「署名を設定する」を見てください。"
