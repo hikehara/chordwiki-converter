@@ -1,0 +1,353 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+
+/* Begin PBXBuildFile section */
+		CE4A2FEE7D9ECE98E069C9F5 /* ChordWikiConverterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E5C267B2BD0C94C690079C /* ChordWikiConverterApp.swift */; };
+		DCCD7A4451EB1332F1F7EE05 /* WebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F647598EBA6DDF897E87F3C7 /* WebViewController.swift */; };
+		7BE2BE66BB8DF5AEBCD206B8 /* BundleSchemeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0274FFC7151103A047476AC4 /* BundleSchemeHandler.swift */; };
+		423FBA8BB570FE506D37EB1D /* MusicImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B962755ED23403E5289FF7 /* MusicImporter.swift */; };
+		122AE279CCAB1BD16894D2BB /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AEEA33D0003D8395940F441 /* SelfTest.swift */; };
+		82E87625B073CE13C64DC59A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 29B0AAD6C842D3378DFFE4A5 /* Assets.xcassets */; };
+		C3A32CA97C67273B71C9B80B /* index.html in Resources */ = {isa = PBXBuildFile; fileRef = F13BDE4682DF37EA3A18F215 /* index.html */; };
+		6118BAADF5584793163231EA /* fuwari.js in Resources */ = {isa = PBXBuildFile; fileRef = 638FB01EA61A6F932981C098 /* fuwari.js */; };
+		60A7BFB886D653B606A15F8C /* sheet.js in Resources */ = {isa = PBXBuildFile; fileRef = 8EE688B9BE0EBD2EC8E83ED5 /* sheet.js */; };
+		49B78A8B38B6EE32769C7FAB /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = E16E73597D80FA8A288F04AE /* manifest.json */; };
+		2E6C4D8BCF4527E1B684E270 /* icon-192.png in Resources */ = {isa = PBXBuildFile; fileRef = 21C33ED7E89021A3619FCE5C /* icon-192.png */; };
+		1E526CF41F29D6FA5E4D1352 /* icon-512.png in Resources */ = {isa = PBXBuildFile; fileRef = 0F16E004534019AE76136A29 /* icon-512.png */; };
+		A48D310FF6E7316FF2C409B9 /* apple-touch-icon.png in Resources */ = {isa = PBXBuildFile; fileRef = A6C64A4CAD9A423EABE9DE6D /* apple-touch-icon.png */; };
+		8FFA616B2CBC72C96D5C92ED /* vendor in Resources */ = {isa = PBXBuildFile; fileRef = 8CB643EBDAF9AA387894F079 /* vendor */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		66D16A3B4451021CAE9BA28D /* ChordWikiConverter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ChordWikiConverter.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E2E5C267B2BD0C94C690079C /* ChordWikiConverterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordWikiConverterApp.swift; sourceTree = "<group>"; };
+		F647598EBA6DDF897E87F3C7 /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
+		0274FFC7151103A047476AC4 /* BundleSchemeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleSchemeHandler.swift; sourceTree = "<group>"; };
+		A0B962755ED23403E5289FF7 /* MusicImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicImporter.swift; sourceTree = "<group>"; };
+		3AEEA33D0003D8395940F441 /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
+		29B0AAD6C842D3378DFFE4A5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F13BDE4682DF37EA3A18F215 /* index.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = index.html; path = "../index.html"; sourceTree = SOURCE_ROOT; };
+		638FB01EA61A6F932981C098 /* fuwari.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = fuwari.js; path = "../fuwari.js"; sourceTree = SOURCE_ROOT; };
+		8EE688B9BE0EBD2EC8E83ED5 /* sheet.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = sheet.js; path = "../sheet.js"; sourceTree = SOURCE_ROOT; };
+		E16E73597D80FA8A288F04AE /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = "../manifest.json"; sourceTree = SOURCE_ROOT; };
+		21C33ED7E89021A3619FCE5C /* icon-192.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "icon-192.png"; path = "../icon-192.png"; sourceTree = SOURCE_ROOT; };
+		0F16E004534019AE76136A29 /* icon-512.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "icon-512.png"; path = "../icon-512.png"; sourceTree = SOURCE_ROOT; };
+		A6C64A4CAD9A423EABE9DE6D /* apple-touch-icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "apple-touch-icon.png"; path = "../apple-touch-icon.png"; sourceTree = SOURCE_ROOT; };
+		8CB643EBDAF9AA387894F079 /* vendor */ = {isa = PBXFileReference; lastKnownFileType = folder; name = vendor; path = ../vendor; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		172FEA16CE9B76A86FD52938 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1081AA161AC75D437A70B624 = {
+			isa = PBXGroup;
+			children = (
+				C4087057CB2C1A70C4F16FD0 /* ChordWikiConverter */,
+				B780A4430C2570A4A3EE9C1A /* Web */,
+				33986301694C9BDD98EC078C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		33986301694C9BDD98EC078C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				66D16A3B4451021CAE9BA28D /* ChordWikiConverter.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C4087057CB2C1A70C4F16FD0 /* ChordWikiConverter */ = {
+			isa = PBXGroup;
+			children = (
+				E2E5C267B2BD0C94C690079C /* ChordWikiConverterApp.swift */,
+				F647598EBA6DDF897E87F3C7 /* WebViewController.swift */,
+				0274FFC7151103A047476AC4 /* BundleSchemeHandler.swift */,
+				A0B962755ED23403E5289FF7 /* MusicImporter.swift */,
+				3AEEA33D0003D8395940F441 /* SelfTest.swift */,
+				29B0AAD6C842D3378DFFE4A5 /* Assets.xcassets */,
+			);
+			path = ChordWikiConverter;
+			sourceTree = "<group>";
+		};
+		B780A4430C2570A4A3EE9C1A /* Web */ = {
+			isa = PBXGroup;
+			children = (
+				F13BDE4682DF37EA3A18F215 /* index.html */,
+				638FB01EA61A6F932981C098 /* fuwari.js */,
+				8EE688B9BE0EBD2EC8E83ED5 /* sheet.js */,
+				E16E73597D80FA8A288F04AE /* manifest.json */,
+				21C33ED7E89021A3619FCE5C /* icon-192.png */,
+				0F16E004534019AE76136A29 /* icon-512.png */,
+				A6C64A4CAD9A423EABE9DE6D /* apple-touch-icon.png */,
+				8CB643EBDAF9AA387894F079 /* vendor */,
+			);
+			name = Web;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0A5D1B11C8ED942B447D9449 /* ChordWikiConverter */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7C261186EC5D734542CD9BC3 /* Build configuration list for PBXNativeTarget "ChordWikiConverter" */;
+			buildPhases = (
+				6FB5FA089E156CCCEFEBC6EE /* Sources */,
+				172FEA16CE9B76A86FD52938 /* Frameworks */,
+				0BECF3CF4BF06318AFB28589 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ChordWikiConverter;
+			productName = ChordWikiConverter;
+			productReference = 66D16A3B4451021CAE9BA28D /* ChordWikiConverter.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		27FFD09C2A9A07842CC1FFBA /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					0A5D1B11C8ED942B447D9449 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = A49C63EF6A516D25A0A6C61E /* Build configuration list for PBXProject "ChordWikiConverter" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ja;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ja,
+				en,
+				Base,
+			);
+			mainGroup = 1081AA161AC75D437A70B624;
+			productRefGroup = 33986301694C9BDD98EC078C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0A5D1B11C8ED942B447D9449 /* ChordWikiConverter */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0BECF3CF4BF06318AFB28589 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				82E87625B073CE13C64DC59A /* Assets.xcassets in Resources */,
+				C3A32CA97C67273B71C9B80B /* index.html in Resources */,
+				6118BAADF5584793163231EA /* fuwari.js in Resources */,
+				60A7BFB886D653B606A15F8C /* sheet.js in Resources */,
+				49B78A8B38B6EE32769C7FAB /* manifest.json in Resources */,
+				2E6C4D8BCF4527E1B684E270 /* icon-192.png in Resources */,
+				1E526CF41F29D6FA5E4D1352 /* icon-512.png in Resources */,
+				A48D310FF6E7316FF2C409B9 /* apple-touch-icon.png in Resources */,
+				8FFA616B2CBC72C96D5C92ED /* vendor in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6FB5FA089E156CCCEFEBC6EE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CE4A2FEE7D9ECE98E069C9F5 /* ChordWikiConverterApp.swift in Sources */,
+				DCCD7A4451EB1332F1F7EE05 /* WebViewController.swift in Sources */,
+				7BE2BE66BB8DF5AEBCD206B8 /* BundleSchemeHandler.swift in Sources */,
+				423FBA8BB570FE506D37EB1D /* MusicImporter.swift in Sources */,
+				122AE279CCAB1BD16894D2BB /* SelfTest.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		8AD8114C6FAC791300EDAA2A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		E324BD12D9C43AF3CAAE2AA4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		0234258286D19DD198DCABE0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				COMPRESS_PNG_FILES = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "ChordWiki変換";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "ミュージックの曲（iTunes Store で購入した曲）を取り込んで、コード譜の小節割りに使います。曲はこの端末の中だけで処理します。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.hikehara.chordwikiconverter;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_PNG_TEXT = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		37585E0DBE8314B9DACD8B0D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				COMPRESS_PNG_FILES = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "ChordWiki変換";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "ミュージックの曲（iTunes Store で購入した曲）を取り込んで、コード譜の小節割りに使います。曲はこの端末の中だけで処理します。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.hikehara.chordwikiconverter;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_PNG_TEXT = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A49C63EF6A516D25A0A6C61E /* Build configuration list for PBXProject "ChordWikiConverter" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8AD8114C6FAC791300EDAA2A /* Debug */,
+				E324BD12D9C43AF3CAAE2AA4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7C261186EC5D734542CD9BC3 /* Build configuration list for PBXNativeTarget "ChordWikiConverter" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0234258286D19DD198DCABE0 /* Debug */,
+				37585E0DBE8314B9DACD8B0D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 27FFD09C2A9A07842CC1FFBA /* Project object */;
+}

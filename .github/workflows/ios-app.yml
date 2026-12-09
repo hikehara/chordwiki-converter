@@ -1,0 +1,60 @@
+# iPhone・iPad 用アプリ（ios/）のビルドと、シミュレータでの自動の動作確認。
+# 署名はしない（実機に入れるのは、Mac の Xcode から）。
+name: iOS app
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['ios/**', 'index.html', 'fuwari.js', 'sheet.js', 'vendor/**', '.github/workflows/ios-app.yml']
+  pull_request:
+    paths: ['ios/**', 'index.html', 'fuwari.js', 'sheet.js', 'vendor/**', '.github/workflows/ios-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and self-test
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/ChordWikiConverter.xcodeproj -target ChordWikiConverter -configuration Debug \
+            -sdk iphonesimulator SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | tail -30
+
+      - name: Report build errors
+        if: failure()
+        run: |
+          grep -E "error:|warning: unable|BUILD FAILED|The project|cannot be opened|parse" build.log | sort -u | head -40 | while IFS= read -r line; do echo "::error::${line}"; done
+          tail -5 build.log | while IFS= read -r line; do echo "::error::tail ${line}"; done
+
+      - name: Bundle contents
+        run: |
+          APP=build/Debug-iphonesimulator/ChordWikiConverter.app
+          ls "$APP" | head -40
+          test -f "$APP/index.html" && test -f "$APP/fuwari.js" && test -f "$APP/sheet.js" && test -f "$APP/vendor/pdfjs/pdf.min.js" && test -f "$APP/vendor/tessdata/jpn.traineddata.gz"
+          echo "::notice::bundle ok: $(du -sh "$APP" | cut -f1)"
+          /usr/libexec/PlistBuddy -c "Print :NSAppleMusicUsageDescription" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist"
+
+      - name: Self-test in the simulator
+        timeout-minutes: 25
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r in sorted(d) if 'iOS' in r for x in d[r] if x['name'].startswith('iPhone')]; print(c[-1]['udid'])")
+          echo "simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/Debug-iphonesimulator/ChordWikiConverter.app
+          xcrun simctl launch --console-pty "$UDID" io.github.hikehara.chordwikiconverter -cwSelfTest 2>&1 | tee selftest.log | tail -20 || true
+          LINE=$(grep -a "CWSELFTEST " selftest.log | tail -1 | sed 's/^.*CWSELFTEST //' | tr -d '\r')
+          if [ -z "$LINE" ]; then echo "::error::self-test produced no result"; tail -5 selftest.log | while IFS= read -r l; do echo "::error::log ${l}"; done; exit 1; fi
+          echo "$LINE" > selftest.json
+          python3 ios/selftest_check.py selftest.json

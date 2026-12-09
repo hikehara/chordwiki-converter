@@ -89,6 +89,13 @@ ChordWiki の書式（`[C]歌詞`）のコード譜を作るWebアプリです�
 一度開けばオフラインで動きます（Service Worker）。文字の読み取り（約13MB）と PDF の読み取り（約2MB）の部品は、それぞれ初めて使うときに読み込み、2回目からは端末に保存されたものを使います。
 オンラインのときは開くたびに最新版を取りにいき、画面の上に版番号を表示します。
 
+## iPhone・iPad 用のアプリ（ミュージックの曲を取り込む）
+
+Web 版は、iPhone のミュージックアプリの曲を直接は読めません（Apple が Web に公開していないため）。
+ミュージックの曲を使いたいときは、`ios/` にある専用アプリを Mac の Xcode から入れます。
+「ミュージックから選ぶ」ボタンで、iTunes Store で購入した曲（端末にダウンロード済みのもの）を取り込めます。
+入れ方は [`ios/README.md`](ios/README.md) を見てください。
+
 ## iPhoneのホーム画面に追加する
 
 1. Safariで https://hikehara.github.io/chordwiki-converter/ を開く
@@ -101,4 +108,5 @@ ChordWiki の書式（`[C]歌詞`）のコード譜を作るWebアプリです�
 - `sheet.js`：材料（スクショの読み取り結果・PDF の文字情報・テキスト）から歌詞つきの ChordWiki 譜面を組み立て、複数の材料を 1 つにまとめる（ブラウザと Node の両方で動く）
 - `vendor/`：同梱しているライブラリ。文字の読み取りに使う Tesseract.js と日本語・英語の学習データ、PDF の読み取りに使う PDF.js（ライセンスは `vendor/README.md`）
 - `manifest.json`／`sw.js`：PWA設定とオフライン用キャッシュ
+- `ios/`：iPhone・iPad 用のアプリ（Web 版を中に入れ、ミュージックの曲の取り込みを足したもの）
 - `icon-*.png`／`apple-touch-icon.png`：アイコン
