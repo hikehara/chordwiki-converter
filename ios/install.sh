@@ -26,8 +26,12 @@ xcodebuild -version | head -1
 say "Apple ID（署名用のチーム）を探しています"
 TEAM="${DEVELOPMENT_TEAM:-}"
 if [ -z "$TEAM" ]; then
-  TEAM=$(/usr/libexec/PlistBuddy -c "Print :IDEProvisioningTeams" "$HOME/Library/Preferences/com.apple.dt.Xcode.plist" 2>/dev/null \
-         | awk '/teamID = /{print $3}' | head -1)
+  # Xcode の設定に入っているチームを読む（入っている場所の名前は Xcode の版で違うので、両方を見る）
+  for KEY in IDEProvisioningTeamByIdentifier IDEProvisioningTeams; do
+    TEAM=$(/usr/libexec/PlistBuddy -c "Print :$KEY" "$HOME/Library/Preferences/com.apple.dt.Xcode.plist" 2>/dev/null \
+           | awk '/teamID = /{print $3}' | head -1)
+    [ -n "$TEAM" ] && break
+  done
 fi
 if [ -z "$TEAM" ]; then
   open -a Xcode 2>/dev/null || true
