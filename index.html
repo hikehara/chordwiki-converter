@@ -175,7 +175,7 @@ meter{width:120px;height:10px}
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 22（2026-12-10）</span></p>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 23（2026-12-10）</span></p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。<span id="ytlead" hidden>YouTube の動画は、再生した音を聴き取って音源にします。</span>選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
@@ -229,6 +229,7 @@ meter{width:120px;height:10px}
 <div class="f"><label for="bpm">テンポ（BPM）</label><input type="text" id="bpm" inputmode="decimal" placeholder="自動"></div>
 <div class="f"><label for="gd">歌詞行の小節線</label><select id="gd"><option value="none">入れない</option><option value="inline">小節の頭に | を入れる</option></select></div>
 <div class="f"><label for="pl">1行の小節数</label><select id="pl"><option value="4">4</option><option value="2">2</option><option value="8">8</option></select></div>
+<div class="f"><label for="bw">コードだけの小節の幅（イントロ・間奏など）</label><select id="bw"><option value="beat">広め（1 拍ごとに「-」）</option><option value="half">やや広め（2 拍ごとに「-」）</option><option value="none">詰める（「-」を入れない）</option></select></div>
 <div class="f"><label for="hd">8小節ごとの見出し（歌詞のない時刻入りのコード表）</label><select id="hd"><option value="none">なし</option><option value="bar">小節番号</option><option value="time">時刻と小節番号</option></select></div>
 <div class="f" id="lgrow" hidden><label for="lg">歌詞の書き起こし（音源から歌詞や歌の位置を聴き取るとき）</label><select id="lg"><option value="ja-JP">日本語</option><option value="en-US">英語</option><option value="off">しない（コードだけ）</option></select></div>
 </div>
@@ -808,6 +809,9 @@ q('sheet').addEventListener('input',fitSheet);
 try{q('og').checked=localStorage.getItem('cw-orig')==='1';localStorage.removeItem('cw-tab');const lg=localStorage.getItem('cw-lang');if(lg&&[...q('lg').options].some(o=>o.value===lg))q('lg').value=lg;}catch(e){}
 q('lg').addEventListener('change',()=>{try{localStorage.setItem('cw-lang',q('lg').value);}catch(e){}});
 q('og').addEventListener('change',()=>{try{localStorage.setItem('cw-orig',q('og').checked?'1':'0');}catch(e){}});
+// コードだけの小節の幅：選んだ幅は端末が覚える
+try{const bw=localStorage.getItem('cw-barw');if(bw&&[...q('bw').options].some(o=>o.value===bw))q('bw').value=bw;}catch(e){}
+q('bw').addEventListener('change',()=>{try{localStorage.setItem('cw-barw',q('bw').value);}catch(e){}});
 
 /** 選んだ材料（と、欄に貼り付けてあった譜面）を読み取って、1 つの譜面にまとめる */
 async function readSources(typed,pg){
@@ -1148,13 +1152,13 @@ async function run(){
       if(table&&table.hasTimes){
         // 歌詞のない、時刻入りのコード表：時刻を目安に割り付けて小節表にする
         checkFits(an,table);res=FW.align(an,table,opts);
-        out=FW.toChordWiki(res,table,{perLine:per,headings:q('hd').value});
+        out=FW.toChordWiki(res,table,{perLine:per,headings:q('hd').value,barWidth:q('bw').value});
         const cl=capoLine(sheet.meta.capo,shift);
         if(cl){const ls=out.split('\n');let i=0;while(i<ls.length&&(/^\{(title|subtitle|key):/.test(ls[i])||/^\{comment:\s*(作詞|作曲|[（(]?(19|20)\d{2}\s*年)/.test(ls[i])))i++;ls.splice(i,0,...(i?[cl]:[cl,'']));out=ls.join('\n');}
         P.draw(res,per);
       }else{
         checkFits(an,sheet);res=FW.align(an,sheet,{...opts,gaps:sheet.gaps});
-        out=FW.toChordWikiSheet(res,sheet,{perLine:per,bars:q('gd').value});
+        out=FW.toChordWikiSheet(res,sheet,{perLine:per,bars:q('gd').value,barWidth:q('bw').value});
         P.drawSheet(res,FW.sheetBlocks(res,sheet).blocks,per);
       }
       const weak=res.bars.filter(b=>b.weak).length,est=res.bars.filter(b=>b.runs.some(r=>r.gap)).length;
