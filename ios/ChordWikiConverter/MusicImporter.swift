@@ -9,6 +9,9 @@ struct PickedSong {
     let isCloudItem: Bool
     let title: String
     let artist: String
+    /// 作曲（ミュージックの「作曲者」。作詞と作曲の区別はない）と、発売年。なければ空
+    let composer: String
+    let year: String
 
     init(_ item: MPMediaItem) {
         assetURL = item.assetURL
@@ -16,6 +19,8 @@ struct PickedSong {
         isCloudItem = item.isCloudItem
         title = item.title ?? "曲"
         artist = item.artist ?? ""
+        composer = item.composer ?? ""
+        if let date = item.releaseDate { year = String(Calendar(identifier: .gregorian).component(.year, from: date)) } else { year = "" }
     }
 
     /// 画面に出す名前（ファイル名の形）

@@ -61,6 +61,8 @@ h1 .wm{font:800 27px/1 var(--latin);letter-spacing:-.01em;margin-right:.15em}
 .meta{display:grid;grid-template-columns:2fr 2fr 1fr 1fr;gap:10px}
 @media(max-width:560px){.meta{grid-template-columns:1fr 1fr}}
 .f{display:grid;gap:4px;min-width:0}
+.netf{align-content:end}
+.netf button{width:100%;padding-inline:8px;white-space:nowrap;font-size:13px}
 label,.lab{font-size:12px;color:var(--muted);letter-spacing:.04em}
 input[type=text],textarea,select{width:100%;font:inherit;color:var(--fg);background:var(--field);border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;transition:border-color .15s,box-shadow .15s}
 input[type=text]:focus,textarea:focus,select:focus{outline:0;border-color:var(--k,var(--accent));box-shadow:0 0 0 3px var(--soft)}
@@ -162,7 +164,7 @@ audio{width:100%;display:block}
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 18（2026-12-10）</span></p>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 19（2026-12-10）</span></p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
@@ -190,6 +192,14 @@ audio{width:100%;display:block}
 <div class="f"><label for="ke">キー（弾く形）</label><input type="text" id="ke" placeholder="例: G"></div>
 <div class="f"><label for="ca">カポ</label><input type="text" id="ca" inputmode="numeric" placeholder="例: 3"></div>
 </div>
+<div class="meta">
+<div class="f"><label for="ly">作詞</label><input type="text" id="ly"></div>
+<div class="f"><label for="cm">作曲</label><input type="text" id="cm"></div>
+<div class="f"><label for="yr">年（発売・発表）</label><input type="text" id="yr" inputmode="numeric" placeholder="例: 2010"></div>
+<div class="f netf"><button type="button" class="ghost" id="net">ネットで調べる</button></div>
+</div>
+<p class="diag" id="st3" role="status"></p>
+<p class="diag">曲名・アーティスト・作曲・年は、音源のファイルに入っていれば自動で入ります（空欄のときだけ）。「ネットで調べる」を押すと、曲名とアーティスト名をウィキペディアと MusicBrainz に送って、作詞・作曲・年を調べます（押したときだけ通信します。音源や歌詞は送りません）。調べた結果は、確かめてから使ってください。</p>
 <label class="opt"><input type="checkbox" id="og"> 原曲キーで出力する（カポの数だけ半音上げ、カポ表記は外す）</label>
 <details id="adv">
 <summary>音源を使うときの設定（拍子・テンポなど）</summary>
@@ -521,7 +531,7 @@ async function readPdf(file,report){
 }
 
 // ---- 画面
-const status=m=>{q('st').textContent=m;},status2=m=>{q('st2').textContent=m;};
+const status=m=>{q('st').textContent=m;},status2=m=>{q('st2').textContent=m;},status3=m=>{q('st3').textContent=m;};
 // 読み取りの報告。warn は、材料に足りないものがあるときの注意（目立つ色で添える）
 const readNote=(m,warn)=>{const el=q('rst');el.textContent=m;if(warn){const b=document.createElement('b');b.textContent=warn;if(m)el.appendChild(document.createElement('br'));el.appendChild(b);}};
 const A=makeAnalyzer(),P=makePlayer('prev','au','grid');
@@ -537,7 +547,21 @@ function setImgs(files){
   const th=q('thumbs');th.querySelectorAll('img').forEach(i=>URL.revokeObjectURL(i.src));th.textContent='';
   files.forEach((f,i)=>{const d=document.createElement('div');d.className='thumb';const im=document.createElement('img');im.alt=(i+1)+'枚目';im.src=URL.createObjectURL(f);const n=document.createElement('span');n.textContent=i+1;d.append(im,n);th.appendChild(d);});
 }
-function setAudio(f,song){S.audio=f;S.song=f?(song||null):null;showNames('faud',f?[f]:[],f?f.name:'');A.setFile(f);P.setFile(f);if(!f)P.hide();}
+// 欄に自動で入れる：空欄か、前に自動で入れたままのときだけ（手で入れたものは上書きしない）
+function autofill(id,v){const el=q(id);v=String(v==null?'':v).trim();if(!v)return false;if(el.value.trim()&&el.dataset.auto!==el.value)return false;el.value=v;el.dataset.auto=v;return true;}
+// 音源に書いてある曲の情報を欄に入れる：ミュージックの曲はその情報、ファイルは中の情報（タグ）、なければ「曲名 - アーティスト.m4a」の形の名前から
+async function fillSongInfo(f,song){
+  let t={};
+  try{
+    const mp3=/\.mp3$/i.test(f.name)||f.type==='audio/mpeg';
+    if(mp3||/\.(m4a|mp4|aac|m4b)$/i.test(f.name)||/mp4|m4a/.test(f.type))t=FW.readTags(await readBuf(mp3?f.slice(0,2*1024*1024):f));
+  }catch(e){console.error(e);}
+  if(S.audio!==f)return; // 読んでいる間に、別の音源に替わった
+  const nm=/^(.+?) - (.+)\.[A-Za-z0-9]{2,5}$/.exec(f.name||''),s=song||{};
+  autofill('ti',s.title||t.title||(nm?nm[1]:''));autofill('ar',s.artist||t.artist||(nm?nm[2]:''));
+  autofill('ly',t.lyricist);autofill('cm',s.composer||t.composer);autofill('yr',s.year||t.year);
+}
+function setAudio(f,song){S.audio=f;S.song=f?(song||null):null;showNames('faud',f?[f]:[],f?f.name:'');A.setFile(f);P.setFile(f);if(!f)P.hide();else fillSongInfo(f,song);}
 const picked=(id,fn)=>q(id).addEventListener('change',e=>{const fs=[...(e.target.files||[])];if(!fs.length)return;fn(fs);status('「ChordWiki に変換」を押してください');});
 picked('fdoc',setDocs);picked('fimg',setImgs);picked('faud',fs=>setAudio(fs[0]));
 // ---- iPhone・iPad 用のアプリ（ios/）の中で動いているとき：アプリ側とのやり取り
@@ -567,7 +591,7 @@ if(NATIVE){
       if(!res.ok)throw new Error('HTTP '+res.status);
       const blob=await res.blob();
       const f=new File([blob],ev.name,{type:blob.type||'audio/mp4',lastModified:Date.now()});
-      q('faud').value='';setAudio(f,{title:ev.title||'',artist:ev.artist||''});
+      q('faud').value='';setAudio(f,{title:ev.title||'',artist:ev.artist||'',composer:ev.composer||'',year:ev.year||''});
       status('ミュージックから取り込みました。「ChordWiki に変換」を押してください');
     }catch(e){console.error(e);status('取り込んだ曲を読み込めませんでした：'+(e&&e.message||e));}
   };
@@ -676,9 +700,7 @@ async function hear(pg,bpmHint){
 async function fromAudio(pg){
   const {an,rec,tokens,why,lang}=await hear(pg,null);
   const g=FW.audioSheet(an,rec,tokens,{perLine:+q('pl').value});
-  // 曲名とアーティスト：ミュージックの曲はその情報、ファイルは「曲名 - アーティスト.m4a」の形なら名前から
-  const nm=/^(.+?) - (.+)\.[A-Za-z0-9]{2,5}$/.exec(S.audio.name||''),song=S.song||(nm?{title:nm[1],artist:nm[2]}:null);
-  if(song&&!q('ti').value.trim()&&!q('ar').value.trim()){q('ti').value=song.title||'';q('ar').value=song.artist||'';}
+  autofill('ke',rec.key); // キーの欄にも、聴き取ったキーを入れる
   let note='音源から聴き取りました：コード '+rec.runs.length+' 個（キー '+rec.key+'）';
   if(g.lines)note+='・歌詞 '+g.lines+' 行（'+g.chars+' 文字）';
   note+='。コード'+(g.lines?'も歌詞も':'は')+'音からの推定です。聞き違いはこの欄で直して、もう一度「ChordWiki に変換」を押してください';
@@ -713,6 +735,98 @@ async function fromLyrics(pg,raw,bpmHint){
   return {text:(meta.length?meta.join('\n')+'\n':'')+g.text,note};
 }
 
+// ---- ネットで調べる：曲名とアーティスト名から、作詞・作曲・年を、公開されている曲のデータベースで調べる
+// （日本語版ウィキペディアと MusicBrainz。押したときだけ通信する。送るのは曲名とアーティスト名だけ）
+const getJSON=async(url,ms)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||12000);try{const r=await fetch(url,{signal:ac.signal,headers:{Accept:'application/json'}});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json();}finally{clearTimeout(t);}};
+const sameText=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\s　・･'’"“”\-‐–—〜~!！?？.。、,]/g,'');
+/** ウィキペディアの書式を外して、名前だけにする */
+function wikiPlain(v){
+  let t=String(v||'').replace(/<ref[^>]*\/>/g,'').replace(/<ref[\s\S]*?<\/ref>/g,'').replace(/<!--[\s\S]*?-->/g,'').replace(/<br\s*\/?>/gi,'・').replace(/<[^>]+>/g,'');
+  t=t.replace(/\{\{\s*(?:Plainlist|Flatlist|Hlist|Ubl|Unbulleted list)\s*\|?/gi,'').replace(/\{\{\s*仮リンク\s*\|([^|}]*)[^}]*\}\}/g,'$1').replace(/\{\{[^{}]*\}\}/g,'').replace(/\}\}/g,'');
+  t=t.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g,'$1').replace(/'{2,}/g,'').replace(/^\s*[*#|]+\s*/gm,'').split(/\n+/).map(x=>x.trim()).filter(Boolean).join('・');
+  return t.replace(/[・\s]+$/,'').replace(/^[・\s]+/,'').slice(0,60);
+}
+function wikiCredits(src){
+  // 記事の頭の表（Infobox）の欄。空の欄は飛ばす（「=」のあとは、同じ行だけを値として読む）
+  const get=keys=>{for(const k of keys){const m=new RegExp('\\|\\s*'+k+'\\s*=[ \\t]*([\\s\\S]*?)(?=\\n\\s*\\||\\n\\s*\\}\\})','i').exec(src);if(m&&wikiPlain(m[1]))return wikiPlain(m[1]);}return '';};
+  const both=get(['Writer','作詞・作曲','作詞作曲']),rel=get(['Released','リリース','発売日','リリース日']);
+  let ly=get(['Lyricist','作詞者','作詞']),co=get(['Composer','作曲者','作曲']);
+  if(both){
+    // 「作詞：A・作曲：B」とまとめて書いてあることがある
+    const c=/作詞|作曲/.test(both)?SH.parseCredits(both.replace(/・(?=作[詞曲])/g,' ')):{lyricist:both,composer:both};
+    ly=ly||c.lyricist;co=co||c.composer;
+  }
+  return {lyricist:ly,composer:co,year:(/(19|20)\d{2}/.exec(rel)||[''])[0]};
+}
+/** 記事の本文（収録曲の欄など）に書いてある「作詞・作曲：○○」を読む */
+function wikiBodyCredits(src){
+  const name=v=>wikiPlain(String(v||'').split(/[、，,／\/（(]|編曲/)[0]);
+  let m=/全?作詞\s*[・･]\s*作曲\s*[:：]\s*([^\n<]+)/.exec(src);
+  if(m&&name(m[1]))return {lyricist:name(m[1]),composer:name(m[1])};
+  m=/作詞\s*[:：]\s*([^\n<]+?)\s*[、，,／\/・ ]\s*作曲\s*[:：]\s*([^\n<]+)/.exec(src);
+  if(m&&name(m[1])&&name(m[2]))return {lyricist:name(m[1]),composer:name(m[2])};
+  // 収録曲の表（tracklist）の書き方
+  const tl=k=>{const x=new RegExp('\\|\\s*'+k+'\\s*=[ \\t]*([^\\n|]+)','i').exec(src);return x?name(x[1]):'';};
+  const w=tl('all_writing')||tl('writer1'),ly=tl('all_lyrics')||tl('lyrics1')||w,co=tl('all_music')||tl('music1')||w;
+  if(ly||co)return {lyricist:ly,composer:co};
+  return {lyricist:'',composer:''};
+}
+async function lookupWikipedia(title,artist){
+  const api='https://ja.wikipedia.org/w/api.php?format=json&origin=*&';
+  const text=p=>((((p.revisions||[])[0]||{}).slots||{}).main||{})['*']||'';
+  const sr=await getJSON(api+'action=query&list=search&srnamespace=0&srlimit=6&srsearch='+encodeURIComponent(title+' '+artist));
+  const names=[title].concat(((sr.query||{}).search||[]).map(x=>x.title)).filter((x,i,a)=>a.indexOf(x)===i).slice(0,7);
+  const pg=await getJSON(api+'action=query&prop=revisions&rvprop=content&rvslots=main&rvsection=0&redirects=1&titles='+encodeURIComponent(names.join('|')));
+  // 入れた曲名そのものから（表記ゆれの転送をたどって）行き着いた記事は、曲名が合っているものとして扱う
+  let hit=title;for(const k of ['normalized','redirects'])for(const r of (pg.query||{})[k]||[])if(r.from===hit)hit=r.to;
+  let best=null;
+  for(const p of Object.values((pg.query||{}).pages||{})){
+    const src=text(p);if(!src)continue;
+    const c=wikiCredits(src),song=/\{\{\s*Infobox\s+(Single|Song|楽曲)/i.test(src),has=!!(c.lyricist||c.composer);
+    if(!has&&!song)continue; // 曲の記事でない（アルバムや人物の記事など）
+    const pt=sameText(String(p.title).replace(/\s*[（(][^（()）]*[)）]\s*$/,'')),tt=sameText(title);
+    // 洋楽は記事名が邦題のことがあるので、本文に原題があれば合っているとみる
+    const sc=(song?3:0)+(has?1:0)+(pt===tt||p.title===hit?4:pt.includes(tt)||tt.includes(pt)?1:sameText(src).includes(tt)?2:-3)+(artist&&sameText(src).includes(sameText(artist))?2:0);
+    if(!best||sc>best.sc)best={sc,page:p.title,...c};
+  }
+  if(!best||best.sc<5)return null;
+  if(!best.lyricist&&!best.composer){
+    // 頭の表に作詞・作曲がない記事（シングルの記事に多い）：本文の「作詞・作曲：○○」を読む
+    try{const full=await getJSON(api+'action=query&prop=revisions&rvprop=content&rvslots=main&titles='+encodeURIComponent(best.page));Object.assign(best,wikiBodyCredits(text(Object.values((full.query||{}).pages||{})[0]||{})));}catch(e){console.error(e);}
+  }
+  return best.lyricist||best.composer||best.year?best:null;
+}
+async function lookupMusicBrainz(title,artist){
+  const api='https://musicbrainz.org/ws/2/';
+  const qs='recording:"'+title.replace(/"/g,'')+'"'+(artist?' AND artist:"'+artist.replace(/"/g,'')+'"':'');
+  const rs=await getJSON(api+'recording?fmt=json&limit=15&query='+encodeURIComponent(qs));
+  // 同じ曲の録音がいくつもある（ライブ・再録など）ので、いちばん早く出たものを選ぶ
+  const yearOf=r=>(/(19|20)\d{2}/.exec(r['first-release-date']||'')||[''])[0];
+  const rec=(rs.recordings||[]).filter(r=>r.score>=85&&sameText(r.title)===sameText(title)).sort((a,b)=>(yearOf(a)||'9999').localeCompare(yearOf(b)||'9999'))[0];if(!rec)return null;
+  const out={lyricist:'',composer:'',year:yearOf(rec),page:rec.title};
+  try{
+    const d=await getJSON(api+'recording/'+rec.id+'?fmt=json&inc=work-rels+work-level-rels+artist-rels');
+    for(const r of d.relations||[]){if(!r.work)continue;for(const w of r.work.relations||[]){const n=w.artist&&w.artist.name;if(!n)continue;
+      if((w.type==='lyricist'||w.type==='writer')&&!out.lyricist.split('・').includes(n))out.lyricist+=(out.lyricist?'・':'')+n;
+      if((w.type==='composer'||w.type==='writer')&&!out.composer.split('・').includes(n))out.composer+=(out.composer?'・':'')+n;}}
+  }catch(e){console.error(e);}
+  return out.lyricist||out.composer||out.year?out:null;
+}
+q('net').addEventListener('click',async()=>{
+  const title=q('ti').value.trim(),artist=q('ar').value.trim(),btn=q('net');
+  if(!title){status3('曲名を入れてから、もう一度押してください（アーティストも入れると、見つかりやすくなります）');return;}
+  btn.disabled=true;status3('ネットで調べています…（「'+title+'」'+(artist?'・'+artist:'')+'）');
+  try{
+    const [w,m]=await Promise.all([lookupWikipedia(title,artist).catch(e=>{console.error(e);return e;}),lookupMusicBrainz(title,artist).catch(e=>{console.error(e);return e;})]);
+    const wk=w instanceof Error?null:w,mb=m instanceof Error?null:m;
+    if(!wk&&!mb){status3(w instanceof Error&&m instanceof Error?'調べられませんでした（通信できないか、相手が応えませんでした）。手で入れてください':'見つかりませんでした（曲名とアーティスト名を確かめてください。記事のない曲は調べられません）。手で入れてください');return;}
+    const f={lyricist:(wk&&wk.lyricist)||(mb&&mb.lyricist)||'',composer:(wk&&wk.composer)||(mb&&mb.composer)||'',year:[wk&&wk.year,mb&&mb.year].filter(Boolean).sort()[0]||''};
+    const put=[['ly',f.lyricist],['cm',f.composer],['yr',f.year]].map(([id,v])=>!v||autofill(id,v)||q(id).value.trim()===v);
+    const src=[wk&&'ウィキペディア「'+wk.page+'」',mb&&'MusicBrainz'].filter(Boolean).join('・');
+    status3('ネットで調べました：'+(SH.formatCredits(f)||'（作詞・作曲・年は見つかりませんでした）')+'　出どころ：'+src+'。'+(put.every(Boolean)?'':'手で入れてあった欄は、そのままにしました。')+'同じ名前の別の曲のことがあるので、確かめてから使ってください');
+  }finally{btn.disabled=false;}
+});
+
 const capoLine=(capo,shift)=>capo?'{comment:Capo '+capo+'}':shift?'{comment:'+(shift<=7?'Capo '+shift:'半音'+(12-shift)+'下げ')+'}':'';
 async function run(){
   const btn=q('go'),pg=q('pg');
@@ -739,8 +853,8 @@ async function run(){
     }
     // 2) 譜面にする：コード行＋歌詞行の形なら [C]歌詞 の形へ。曲の情報は入力欄を優先
     if(!q('sheet').value.trim()){status(key?'譜面が読み取れませんでした。「2. 譜面」に貼り付けるか、材料を選び直してください':'材料を選ぶか、「2. 譜面」に貼り付けてください');return;}
-    const prep=()=>{let t=q('sheet').value;if(SH.hasChordLines(t))t=SH.fromPlain(t)+'\n';return SH.withMeta(t,{title:q('ti').value,artist:q('ar').value,key:q('ke').value,capo:q('ca').value});};
-    let text=prep(),sheet=FW.parseSheet(text);
+    const prep=()=>{let t=q('sheet').value;if(SH.hasChordLines(t))t=SH.fromPlain(t)+'\n';return SH.withMeta(t,{title:q('ti').value,artist:q('ar').value,key:q('ke').value,capo:q('ca').value,lyricist:q('ly').value,composer:q('cm').value,year:q('yr').value});};
+    let text=prep(),sheet=FW.parseSheet(text),keyNote='';
     // 2') 歌詞だけの材料（コードなし）と音源があるとき：歌詞は材料のまま、コードは音源から聴き取って、歌詞の中に置く
     let lyrWhy='';
     if(A.has()&&!sheet.blocks.length&&sheet.lines.some(l=>l.kind==='lyric'&&/[぀-鿿A-Za-z]/.test(l.lead))){
@@ -768,6 +882,14 @@ async function run(){
       status('譜面と音を照らし合わせています…');await new Promise(r=>setTimeout(r,0));
       const sh=FW.detectShift(an,sheet.blocks.flatMap(b=>b.chords.map(c=>c.name)),sheet.meta.capo);
       shift=sh.shift;
+      // キーが書いてなく、欄も空なら、音源から聴き取ったキーを入れる（カポの形で書かれた譜面なら、その形のキーに直す）
+      if(!sheet.meta.key&&!q('ke').value.trim()){
+        try{
+          const k0=FW.recognize(an,{beatsPerBar:+q('bp').value,grid:q('gr').value}).key;
+          const k=shift?(/\[([^\]]+)\]/.exec(SH.transpose('['+k0+']',12-shift))||[])[1]:k0;
+          if(k&&autofill('ke',k)){text=prep();sheet=FW.parseSheet(text);keyNote='・キー '+k+'（音源から推定）';}
+        }catch(e){console.error(e);}
+      }
       const opts={beatsPerBar:+q('bp').value,grid:q('gr').value,shift};
       const hasLyric=sheet.lines.some(l=>l.kind==='lyric'&&/[぀-鿿A-Za-z]/.test(l.lead+l.segs.map(x=>x.text).join('')));
       const table=!hasLyric?FW.parseChordText(text):null;
@@ -777,7 +899,7 @@ async function run(){
         res=FW.align(an,table,opts);
         out=FW.toChordWiki(res,table,{perLine:per,headings:q('hd').value});
         const cl=capoLine(sheet.meta.capo,shift);
-        if(cl){const ls=out.split('\n');let i=0;while(i<ls.length&&/^\{(title|subtitle|key):/.test(ls[i]))i++;ls.splice(i,0,...(i?[cl]:[cl,'']));out=ls.join('\n');}
+        if(cl){const ls=out.split('\n');let i=0;while(i<ls.length&&(/^\{(title|subtitle|key):/.test(ls[i])||/^\{comment:\s*(作詞|作曲|[（(]?(19|20)\d{2}\s*年)/.test(ls[i])))i++;ls.splice(i,0,...(i?[cl]:[cl,'']));out=ls.join('\n');}
         P.draw(res,per);
       }else{
         res=FW.align(an,sheet,{...opts,gaps:sheet.gaps});
@@ -785,7 +907,7 @@ async function run(){
         P.drawSheet(res,FW.sheetBlocks(res,sheet).blocks,per);
       }
       const weak=res.bars.filter(b=>b.weak).length,est=res.bars.filter(b=>b.runs.some(r=>r.gap)).length;
-      msg=`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(est?`・譜面にない部分 ${est} 小節を補完`:'')+(shift?`・譜面は半音${shift}つ低い形（カポ${shift}相当）`:'')+(weak?`・要確認 ${weak} 小節`:'');
+      msg=`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(est?`・譜面にない部分 ${est} 小節を補完`:'')+(shift?`・譜面は半音${shift}つ低い形（カポ${shift}相当）`:'')+keyNote+(weak?`・要確認 ${weak} 小節`:'');
     }
     // 3) 原曲キーで出力：カポ（譜面に書いてある数。なければ音源から見つけた数）だけ半音上げる
     const up=orig?(sheet.meta.capo||shift||0):0;
@@ -813,7 +935,7 @@ q('sv').addEventListener('click',async()=>{
 });
 q('clr').addEventListener('click',()=>{
   drop('fdoc',()=>setDocs([]));drop('fimg',()=>setImgs([]));drop('faud',()=>setAudio(null));
-  ['ti','ar','ke','ca','bpm','sheet','out'].forEach(i=>{q(i).value='';});
+  ['ti','ar','ke','ca','ly','cm','yr','bpm','sheet','out'].forEach(i=>{q(i).value='';delete q(i).dataset.auto;});status3('');
   S.readKey=null;S.title='';S.gen=null;fitSheet();P.hide();readNote('');status('');status2('クリアしました');
 });
 })();
