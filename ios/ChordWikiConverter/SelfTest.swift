@@ -1,10 +1,12 @@
 #if DEBUG
+import AVFoundation
 import Foundation
 import WebKit
 
 /// 自動の動作確認（シミュレータ用）。`-cwSelfTest` を付けて起動すると、アプリの中のページで
-/// テキスト・音源（アプリ → ページの受け渡し）・PDF・画像の読み取りを順に動かし、結果を 1 行で出力して終了する。
-/// ミュージックの曲を選ぶ画面そのものは、実機でしか確かめられない
+/// テキスト・音源（アプリ → ページの受け渡し）・PDF・画像の読み取り・音源だけからの聴き取りを順に動かし、
+/// 最後に歌詞の書き起こし（合成した声で）を試して、結果を 1 行で出力して終了する。
+/// ミュージックの曲を選ぶ画面そのものは、実機でしか確かめられない。歌詞の書き起こしは、シミュレータでは使えないことがある
 extension WebViewController {
     private static var selfTestStarted = false
 
@@ -58,17 +60,110 @@ extension WebViewController {
             }
         }
 
-        webView_callAsync(Self.selfTestScript, arguments: ["musicURL": path]) { result in
-            let line: String
+        webView_callAsync(Self.selfTestScript, arguments: ["musicURL": path]) { [weak self] result in
+            var line: String
             switch result {
             case .success(let value): line = (value as? String) ?? "{\"error\":\"no result\"}"
             case .failure(let error): line = "{\"error\":\"\(String(describing: error).replacingOccurrences(of: "\"", with: "'"))\"}"
             }
-            print("CWSELFTEST " + line)
-            fflush(stdout)
-            exit(0)
+            print("CWSELFTEST-PROGRESS page steps done"); fflush(stdout)
+            // 歌詞の書き起こしを試し、その結果を足して出力する
+            let finish: ([String: Any]) -> Void = { more in
+                if var all = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] {
+                    for (k, v) in more { all[k] = v }
+                    if let data = try? JSONSerialization.data(withJSONObject: all), let text = String(data: data, encoding: .utf8) { line = text }
+                }
+                print("CWSELFTEST " + line)
+                fflush(stdout)
+                exit(0)
+            }
+            if let self { self.selfTestTranscribe(completion: finish) } else { finish(["stt": ["error": "no view"]]) }
         }
     }
+
+    /// 書き起こしの確認：合成した声（日本語）を音声ファイルにして、
+    ///  1) アプリ側だけで書き起こし、文字と時刻が返るかを見る
+    ///  2) その声を「音源だけ」としてページに渡し、ページ → アプリ → ページの受け渡しを通して、歌詞の入った譜面になるかを見る
+    /// 書き起こしが使えない環境（シミュレータなど）では、その旨（エラーの文言）が返る
+    private func selfTestTranscribe(completion: @escaping ([String: Any]) -> Void) {
+        let synth = AVSpeechSynthesizer()
+        let utterance = AVSpeechUtterance(string: "今日はとてもいい天気です。明日も晴れるといいですね。週末は、みんなで海へ出かけましょう。")
+        utterance.voice = AVSpeechSynthesisVoice(language: "ja-JP")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-voice.wav")
+        try? FileManager.default.removeItem(at: url)
+        var pcm = Data()
+        var rate = 22050
+        var finished = false
+        let finish: ([String: Any]) -> Void = { result in
+            DispatchQueue.main.async {
+                guard !finished else { return }
+                finished = true
+                synth.stopSpeaking(at: .immediate)
+                completion(result)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 240) { finish(["stt": ["error": "timeout", "bytes": pcm.count]]) }
+        synth.write(utterance) { [weak self] buffer in
+            guard let buf = buffer as? AVAudioPCMBuffer else { return }
+            let n = Int(buf.frameLength)
+            if n > 0 { // 合成された声を、16 ビットの波形として集める
+                rate = Int(buf.format.sampleRate)
+                var samples = [Int16](repeating: 0, count: n)
+                if let p = buf.int16ChannelData { for i in 0..<n { samples[i] = p[0][i] } }
+                else if let p = buf.floatChannelData { for i in 0..<n { samples[i] = Int16(max(-1, min(1, p[0][i])) * 32767) } }
+                else if let p = buf.int32ChannelData { for i in 0..<n { samples[i] = Int16(truncatingIfNeeded: p[0][i] >> 16) } }
+                samples.withUnsafeBufferPointer { pcm.append(Data(buffer: $0)) }
+                return
+            }
+            // 合成が終わった
+            guard !pcm.isEmpty, (try? MusicImporter.wavFile(pcm: pcm, sampleRate: rate, channels: 1).write(to: url)) != nil else {
+                finish(["stt": ["error": "no speech synthesized"]]); return
+            }
+            Task {
+                var stt: [String: Any]
+                do {
+                    let tokens = try await LyricsTranscriber().transcribe(wav: url, locale: "ja-JP") { _ in }
+                    stt = ["tokens": tokens.count, "text": tokens.map { $0[0] as? String ?? "" }.joined(), "lastEnd": (tokens.last?[2] as? Double) ?? -1]
+                } catch {
+                    stt = ["error": error.localizedDescription]
+                }
+                stt["bytes"] = pcm.count
+                print("CWSELFTEST-PROGRESS stt " + ((stt["error"] as? String) ?? "tokens \(stt["tokens"] ?? 0)")); fflush(stdout)
+                await MainActor.run {
+                    guard let self else { finish(["stt": stt]); return }
+                    let path = self.selfTestRegister(url)
+                    self.webView_callAsync(Self.selfTestScript2, arguments: ["voiceURL": path]) { result in
+                        var more: [String: Any] = ["stt": stt]
+                        if case .success(let value) = result, let text = value as? String,
+                           let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] {
+                            for (k, v) in obj { more[k] = v }
+                        } else if case .failure(let error) = result {
+                            more["sungError"] = String(describing: error)
+                        }
+                        finish(more)
+                    }
+                }
+            }
+        }
+    }
+
+    /// 2 つ目の確認：声の音源だけを渡して変換する（歌詞の書き起こしを、ページからアプリに頼む経路）
+    static let selfTestScript2 = #"""
+    const out = {};
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const $ = id => document.getElementById(id);
+    try {
+      $('clr').click();
+      $('lg').value = 'ja-JP';
+      window.cwNativeEvent({ type: 'music', ok: true, url: voiceURL, name: 'selftest-voice.wav' });
+      for (let i = 0; i < 100 && !/selftest-voice\.wav/.test($('faudn').textContent); i++) await sleep(100);
+      $('st').textContent = ''; $('go').click();
+      const t0 = Date.now();
+      while (Date.now() - t0 < 200000 && !/^(できました|うまくいきません|この音源|コードが見つからない)/.test($('st').textContent)) await sleep(200);
+      out.sung = $('st').textContent; out.sungSheet = $('sheet').value; out.sungNote = $('rst').textContent; out.sungOut = $('out').value;
+    } catch (e) { out.sungError = String(e && e.stack || e); }
+    return JSON.stringify(out);
+    """#
 
     static let selfTestScript = #"""
     const out = {};
@@ -123,6 +218,14 @@ extension WebViewController {
       const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
       setFiles('fimg', [new File([blob], 'selftest.png', { type: 'image/png' })]);
       out.ocr = await convert(240000); out.ocrOut = $('out').value; out.ocrNote = $('rst').textContent;
+      window.webkit.messageHandlers.cwNative.postMessage({ type: 'selftest', step: 'ocr ' + out.ocr });
+      // 5) 音源だけ：譜面なしで、音源からコードを聴き取る（歌詞の書き起こしは別に確かめるので、ここでは切っておく）
+      $('clr').click();
+      out.sttSetting = !$('lgrow').hidden;
+      $('lg').value = 'off';
+      window.cwNativeEvent({ type: 'music', ok: true, url: musicURL, name: 'selftest.wav' });
+      for (let i = 0; i < 100 && !/selftest\.wav/.test($('faudn').textContent); i++) await sleep(100);
+      out.heard = await convert(240000); out.heardOut = $('out').value; out.heardSheet = $('sheet').value; out.heardNote = $('rst').textContent;
     } catch (e) { out.error = String(e && e.stack || e); }
     return JSON.stringify(out);
     """#

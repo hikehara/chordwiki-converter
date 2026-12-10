@@ -12,6 +12,7 @@
 		DCCD7A4451EB1332F1F7EE05 /* WebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F647598EBA6DDF897E87F3C7 /* WebViewController.swift */; };
 		7BE2BE66BB8DF5AEBCD206B8 /* BundleSchemeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0274FFC7151103A047476AC4 /* BundleSchemeHandler.swift */; };
 		423FBA8BB570FE506D37EB1D /* MusicImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B962755ED23403E5289FF7 /* MusicImporter.swift */; };
+		7C1E5A90D3B24F6E8A1B2C3D /* LyricsTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D2F6B81E4C35A7F9B2C3D4E /* LyricsTranscriber.swift */; };
 		122AE279CCAB1BD16894D2BB /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AEEA33D0003D8395940F441 /* SelfTest.swift */; };
 		82E87625B073CE13C64DC59A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 29B0AAD6C842D3378DFFE4A5 /* Assets.xcassets */; };
 		C3A32CA97C67273B71C9B80B /* index.html in Resources */ = {isa = PBXBuildFile; fileRef = F13BDE4682DF37EA3A18F215 /* index.html */; };
@@ -30,6 +31,7 @@
 		F647598EBA6DDF897E87F3C7 /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
 		0274FFC7151103A047476AC4 /* BundleSchemeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleSchemeHandler.swift; sourceTree = "<group>"; };
 		A0B962755ED23403E5289FF7 /* MusicImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicImporter.swift; sourceTree = "<group>"; };
+		9D2F6B81E4C35A7F9B2C3D4E /* LyricsTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsTranscriber.swift; sourceTree = "<group>"; };
 		3AEEA33D0003D8395940F441 /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
 		29B0AAD6C842D3378DFFE4A5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F13BDE4682DF37EA3A18F215 /* index.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = index.html; path = "../index.html"; sourceTree = SOURCE_ROOT; };
@@ -77,6 +79,7 @@
 				F647598EBA6DDF897E87F3C7 /* WebViewController.swift */,
 				0274FFC7151103A047476AC4 /* BundleSchemeHandler.swift */,
 				A0B962755ED23403E5289FF7 /* MusicImporter.swift */,
+				9D2F6B81E4C35A7F9B2C3D4E /* LyricsTranscriber.swift */,
 				3AEEA33D0003D8395940F441 /* SelfTest.swift */,
 				29B0AAD6C842D3378DFFE4A5 /* Assets.xcassets */,
 			);
@@ -180,6 +183,7 @@
 				DCCD7A4451EB1332F1F7EE05 /* WebViewController.swift in Sources */,
 				7BE2BE66BB8DF5AEBCD206B8 /* BundleSchemeHandler.swift in Sources */,
 				423FBA8BB570FE506D37EB1D /* MusicImporter.swift in Sources */,
+				7C1E5A90D3B24F6E8A1B2C3D /* LyricsTranscriber.swift in Sources */,
 				122AE279CCAB1BD16894D2BB /* SelfTest.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -276,6 +280,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "ミュージックの曲（iTunes Store で購入した曲）を取り込んで、コード譜の小節割りに使います。曲はこの端末の中だけで処理します。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "音源から歌詞を書き起こして、コード譜に入れます。書き起こしはこの端末の中だけで行います。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -308,6 +313,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "ミュージックの曲（iTunes Store で購入した曲）を取り込んで、コード譜の小節割りに使います。曲はこの端末の中だけで処理します。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "音源から歌詞を書き起こして、コード譜に入れます。書き起こしはこの端末の中だけで行います。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

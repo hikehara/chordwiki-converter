@@ -239,18 +239,31 @@
     return { y, sr: sr / d };
   }
 
+  FW.downsample = downsample;
+
   const tick = () => new Promise(r => setTimeout(r, 0));
 
   // ---------------------------------------------------------------- 音源の解析
   /**
    * @param {Float32Array} x モノラル PCM
    * @param {number} sr サンプリング周波数
-   * @param {{bpm?:number, bpmHint?:number}} opts bpm を指定するとテンポ推定を省く
+   * @param {{bpm?:number, bpmHint?:number, side?:Float32Array}} opts bpm を指定するとテンポ推定を省く。
+   *   side：ステレオの音源の左右の差（(L−R)/2）。あれば、譜面なしでコードを聴き取るときに使うクロマ（side）も作る
    * @param {(p:number, msg:string)=>void} [progress]
    */
   FW.analyze = async function (x, sr, opts, progress) {
     opts = opts || {}; progress = progress || (() => {});
     const ds = downsample(x, sr, 11025); const y = ds.y, fs = ds.sr;
+    // 左右の差（ステレオの音源のとき）：x と同じ長さか、すでに同じ方法で間引いたもの
+    let ys = null;
+    if (opts.side && opts.side.length) {
+      ys = opts.side.length === y.length ? opts.side : opts.side.length === x.length ? downsample(opts.side, sr, 11025).y : null;
+      if (ys) { // ほとんどモノラル（左右の差がごく小さい）なら使わない
+        let em = 0, es = 0;
+        for (let i = 0; i < y.length; i += 16) { em += y[i] * y[i]; es += ys[i] * ys[i]; }
+        if (!(es > 0.003 * em)) ys = null;
+      }
+    }
     const duration = y.length / fs;
     progress(0.05, '音源を準備しました');
     await tick();
@@ -345,6 +358,7 @@
     const btr = Array.from({ length: M }, () => new Float64Array(12));
     const bbs = Array.from({ length: M }, () => new Float64Array(12));
     const bcnt = new Float64Array(M), brms = new Float64Array(M);
+    const bsd = ys ? Array.from({ length: M }, () => new Float64Array(12)) : null, fsd = new Float64Array(12), mag3 = ys ? new Float64Array(N2 / 2 + 1) : null;
     const bEnd = j => (j + 1 < M ? beats[j + 1] : beats[j] + 60 / bpm);
     let j = 0;
     const ftr = new Float64Array(12), fbs = new Float64Array(12);
@@ -372,11 +386,17 @@
       const tr = btr[j], bs = bbs[j];
       for (let p = 0; p < 12; p++) { tr[p] += mt ? ftr[p] / mt : 0; bs[p] += mb ? fbs[p] / mb : 0; }
       bcnt[j]++; brms[j] += Math.sqrt(e);
+      if (ys) { // 左右の差の上声クロマ（中央にある歌・ベース・ドラムが消え、伴奏の和音が残る）
+        fft2(ys, f * H2, mag3); fsd.fill(0);
+        for (let k = 1; k <= N2 / 2; k++) { const pc = binPc[k]; if (pc < 0 || binBass[k] === 1) continue; fsd[pc] += mag3[k] * mag3[k] * binW[k]; }
+        let ms = 0; for (let p = 0; p < 12; p++) if (fsd[p] > ms) ms = fsd[p];
+        if (ms) { const sd = bsd[j]; for (let p = 0; p < 12; p++) sd[p] += fsd[p] / ms; }
+      }
       if ((f & 255) === 0) { progress(0.5 + 0.45 * f / nf2, '和音を聴いています'); await tick(); }
     }
-    for (let i = 0; i < M; i++) if (bcnt[i]) { brms[i] /= bcnt[i]; for (let p = 0; p < 12; p++) { btr[i][p] /= bcnt[i]; bbs[i][p] /= bcnt[i]; } }
+    for (let i = 0; i < M; i++) if (bcnt[i]) { brms[i] /= bcnt[i]; for (let p = 0; p < 12; p++) { btr[i][p] /= bcnt[i]; bbs[i][p] /= bcnt[i]; if (bsd) bsd[i][p] /= bcnt[i]; } }
     progress(1, '解析が終わりました');
-    return { duration, bpm, tempoCands, beats, beatEnd: beats.map((_, i) => bEnd(i)), chroma: btr, bass: bbs, rms: brms, env, envRate: fr, hop1 };
+    return { duration, bpm, tempoCands, beats, beatEnd: beats.map((_, i) => bEnd(i)), chroma: btr, bass: bbs, side: bsd, rms: brms, env, envRate: fr, hop1 };
   };
 
   // ---------------------------------------------------------------- 照合と割り付け
@@ -653,6 +673,305 @@
     iv.sort((a, b) => a - b);
     const bpmShown = iv.length ? 60 / iv[Math.floor(iv.length / 2)] : an.bpm;
     return { bars, phase, bpb, bpm: bpmShown, hist: Array.from(hist), K, M, score: best.total, seq, seqStart, seqEnd, resolved, gaps: gapsOut, barStart, shift };
+  };
+
+  // ---------------------------------------------------------------- 音源だけからコードを聴き取る
+  const LETTERS = 'CDEFGAB', LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
+  const NM_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const NM_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  /** ルートの名前から、上に重なる音（半音数 semis・音名で steps 個上）の名前を作る（E の 3 度は Ab でなく G#） */
+  function noteAbove(rootName, semis, steps) {
+    const li = (LETTERS.indexOf(rootName[0]) + steps) % 7;
+    const pc = (parseRoot(rootName).pc + semis) % 12, d = (pc - LETTER_PC[li] + 12) % 12;
+    return d === 0 ? LETTERS[li] : d === 1 ? LETTERS[li] + '#' : d === 11 ? LETTERS[li] + 'b' : NM[pc];
+  }
+  // 聴き取るコードの種類：上声の構成音（ルートからの半音数と重み。'r' はルート）と、その種類を選ぶときの損
+  // （ルートはベースが受け持つので、上声では少し軽く見る。7th などは、はっきり合うときだけ選ばれるようにする）
+  const REC_QUAL = [
+    { q: '', tones: [[0, 'r'], [4, 1], [7, 0.8]], pen: 0, min: false },
+    { q: 'm', tones: [[0, 'r'], [3, 1], [7, 0.8]], pen: 0, min: true },
+    { q: '7', tones: [[0, 'r'], [4, 1], [7, 0.7], [10, 0.8]], pen: 0.05, min: false },
+    { q: 'M7', tones: [[0, 'r'], [4, 1], [7, 0.7], [11, 0.8]], pen: 0.05, min: false },
+    { q: 'm7', tones: [[0, 'r'], [3, 1], [7, 0.7], [10, 0.8]], pen: 0.05, min: true },
+    { q: 'm7b5', tones: [[0, 'r'], [3, 1], [6, 0.8], [10, 0.8]], pen: 0.1, min: true },
+  ];
+  // 調の中でのコードの出やすさ（主音からの半音数 → 重み）。調を見つけるのに使う
+  const KEY_W = { maj: { 0: 1, 5: 0.9, 7: 0.9, 10: 0.2, 2: 0.15, 4: 0.15, 8: 0.1, 9: 0.1 }, min: { 9: 0.9, 2: 0.8, 4: 0.7, 5: 0.1, 7: 0.05, 11: 0.2, 6: 0.1 } };
+
+  /**
+   * 譜面なしで、音源からコードの並びを聴き取る。
+   *  - ベース（低音のクロマ）と上声（クロマ）を、コードの種類（三和音・7th・M7・m7・m7b5）× ベースの位置
+   *    （ルート・3 度・5 度、F/G や Dm7/G のような形）と照らし合わせる
+   *  - ステレオの音源では、左右の差（歌やベースなど中央の音が消える）から作った上声のクロマを主に使う。
+   *    歌のメロディに引きずられにくくなる
+   *  - 変わり目を小節の頭（次に 3 拍目）に寄せながら、いちばんよく合う並びを選ぶ（小節の頭の位置も同時に決まる）
+   * @param {object} an FW.analyze の結果
+   * @param {{beatsPerBar?:number, grid?:string, changePen?:number}} opts
+   * @returns {{bpb:number, phase:number, barStart:number, first:number, last:number, beatName:(string|null)[],
+   *            runs:{name:string,j0:number,j1:number}[], key:string, bpm:number, stereo:boolean}}
+   */
+  FW.recognize = function (an, opts) {
+    opts = opts || {};
+    const bpb = opts.beatsPerBar || 4, half = (opts.grid || 'half') === 'half';
+    const M = an.beats.length;
+    if (!M) throw new Error('拍が見つかりません');
+    // 音が鳴っている範囲（前後の無音は「休み」）
+    const sorted = Array.from(an.rms).sort((a, b) => a - b), med = sorted[M >> 1] || 1;
+    let first = 0; while (first < M - 1 && an.rms[first] / med < 0.15) first++;
+    let last = M - 1; while (last > first && an.rms[last] / med < 0.15) last--;
+    // 上声：左右の差から作ったクロマがあれば、それを主に使う
+    const treble = an.side ? an.side.map((sd, j) => { const r = new Float64Array(12); for (let p = 0; p < 12; p++) r[p] = sd[p] + 0.3 * an.chroma[j][p]; return r; }) : an.chroma;
+    // 状態：コードの種類 × ベースの位置
+    const st = [], invPen = 0.1;
+    for (let r = 0; r < 12; r++) for (const Q of REC_QUAL) {
+      const tr = new Float64Array(12);
+      for (const [iv, w] of Q.tones) tr[(r + iv) % 12] = w === 'r' ? 0.7 : w;
+      const add = (semis, steps, pen) => {
+        const b = (r + semis) % 12, bs = new Float64Array(12);
+        bs[b] = 1; bs[(b + 7) % 12] = Math.max(bs[(b + 7) % 12], 0.25);
+        st.push({ root: r, Q, semis, steps, tr, bs, pen: Q.pen + pen });
+      };
+      add(0, 0, 0);
+      if (Q.q === '' || Q.q === 'm') { add(Q.min ? 3 : 4, 2, invPen); add(7, 4, invPen * 1.3); } // C/E・C/G
+      if (Q.q === '' || Q.q === 'M7') add(2, 1, invPen * 1.3); // F/G・FM7/G
+      if (Q.q === 'm7') add(5, 3, 0.25); // Dm7/G（Dm7 や G と取り違えやすいので、少し選ばれにくくしておく）
+    }
+    const C = st.length, local = new Float64Array(M * C);
+    for (let j = first; j <= last; j++) for (let c = 0; c < C; c++) local[j * C + c] = corr(treble[j], st[c].tr) + corr(an.bass[j], st[c].bs) - st[c].pen;
+    const pens = bpb === 4 ? (half ? [0, 4, 0.2, 4] : [0, 0.6, 0.2, 0.6])
+      : bpb === 3 ? [0, 0.5, 0.5] : Array.from({ length: bpb }, (_, i) => (i ? 0.5 : 0));
+    const change = opts.changePen == null ? 0.2 : opts.changePen;
+    function decode(phase) {
+      const D = new Float64Array(M * C).fill(-Infinity), B = new Int16Array(M * C).fill(-1);
+      for (let c = 0; c < C; c++) D[first * C + c] = local[first * C + c];
+      for (let j = first + 1; j <= last; j++) {
+        const o = j * C, p = (j - 1) * C;
+        let b1 = -Infinity, c1 = -1, b2 = -Infinity, c2 = -1; // 前の拍でいちばん良いコードと、その次
+        for (let c = 0; c < C; c++) { const v = D[p + c]; if (v > b1) { b2 = b1; c2 = c1; b1 = v; c1 = c; } else if (v > b2) { b2 = v; c2 = c; } }
+        const cp = change + pens[((j - phase) % bpb + bpb) % bpb];
+        for (let c = 0; c < C; c++) {
+          const stay = D[p + c], move = (c === c1 ? b2 : b1) - cp;
+          D[o + c] = Math.max(stay, move) + local[o + c];
+          B[o + c] = move > stay ? (c === c1 ? c2 : c1) : c;
+        }
+      }
+      let c = 0; for (let u = 1; u < C; u++) if (D[last * C + u] > D[last * C + c]) c = u;
+      const total = D[last * C + c], path = new Int16Array(M).fill(-1);
+      for (let j = last; j >= first; j--) { path[j] = c; if (j > first) c = B[j * C + c]; }
+      return { total, path };
+    }
+    let best = null;
+    for (let ph = 0; ph < bpb; ph++) { const r = decode(ph); if (!best || r.total > best.total) best = { ...r, phase: ph }; }
+    const path = best.path, phase = best.phase;
+    // 調：コードの長さの合計が、その調のコード（I・IV・V・IIm・IIIm・VIm など）にいちばんよく乗る主音
+    const durMaj = new Float64Array(12), durMin = new Float64Array(12);
+    for (let j = first; j <= last; j++) { const s = st[path[j]]; (s.Q.min ? durMin : durMaj)[s.root]++; }
+    let keyPc = 0, ks = -Infinity;
+    for (let t = 0; t < 12; t++) {
+      let s = 0;
+      for (let r = 0; r < 12; r++) { const iv = (r - t + 12) % 12, a = KEY_W.maj[iv], b = KEY_W.min[iv]; s += durMaj[r] * (a == null ? -0.3 : a) + durMin[r] * (b == null ? -0.3 : b); }
+      if (s > ks) { ks = s; keyPc = t; }
+    }
+    // 平行調（マイナー）かどうか：VIm が I より長く鳴り、VIm で始まるか終わる
+    const vi = (keyPc + 9) % 12, isVI = j => st[path[j]].root === vi && st[path[j]].Q.min;
+    const minor = durMin[vi] > 1.2 * durMaj[keyPc] && (isVI(first) || isVI(last));
+    // 音名：♯の調では♯、♭の調では♭で書く
+    const names = [7, 2, 9, 4, 11, 6].includes(keyPc) ? NM_SHARP : [5, 10, 3, 8, 1].includes(keyPc) ? NM_FLAT : NM;
+    const key = minor ? names[vi] + 'm' : names[keyPc];
+    const nameOf = s => { const rn = names[s.root]; return rn + s.Q.q + (s.semis ? '/' + noteAbove(rn, s.semis, s.steps) : ''); };
+    const beatName = new Array(M).fill(null), runs = [];
+    for (let j = first; j <= last; j++) {
+      const name = nameOf(st[path[j]]); beatName[j] = name;
+      if (runs.length && runs[runs.length - 1].name === name && runs[runs.length - 1].j1 === j) runs[runs.length - 1].j1 = j + 1; else runs.push({ name, j0: j, j1: j + 1 });
+    }
+    const barStart = first - (((first - phase) % bpb + bpb) % bpb);
+    const iv = []; for (let q = 1; q < M; q++) iv.push(an.beats[q] - an.beats[q - 1]);
+    iv.sort((a, b) => a - b);
+    return { bpb, phase, barStart, first, last, beatName, runs, key, bpm: iv.length ? 60 / iv[iv.length >> 1] : an.bpm, stereo: !!an.side };
+  };
+
+  // ---------------------------------------------------------------- 聴き取ったコードと歌詞から譜面を作る
+  /** 時刻 → 小数の拍番号（拍 j の頭が j） */
+  function beatAt(an, t) {
+    const b = an.beats, M = b.length;
+    let lo = 0, hi = M - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (b[m] <= t) lo = m; else hi = m - 1; }
+    return lo + (t - b[lo]) / Math.max(1e-6, an.beatEnd[lo] - b[lo]);
+  }
+  const textWidth = t => { let w = 0; for (const ch of t) w += ch.charCodeAt(0) > 0x2e7f ? 2 : 1; return w; };
+
+  /**
+   * 書き起こした歌詞（文字や単語ごとの時刻つき）を整える：句読点を外して「区切りの目安」にし、
+   * 歌のないところにぽつんと現れた 1〜2 文字（聞き違い）を除く
+   * @param {{t:string, s:number, e:number}[]} tokens
+   * @returns {{t:string, s:number, e:number, brk:number}[]} brk：直後の区切りの強さ（2=文の終わり、1=読点）
+   */
+  FW.cleanLyricTokens = function (tokens) {
+    const out = [];
+    for (const k of tokens || []) {
+      let t = String(k && k.t != null ? k.t : '').replace(/[\r\n\t]/g, ' ').replace(/[「」『』“”"（）()［］\[\]{}|｜]/g, '');
+      const s = +k.s, e = +k.e;
+      if (!isFinite(s) || !isFinite(e)) continue;
+      let brk = 0;
+      const m = /[、。，．,.!?！？…・\s]+$/.exec(t);
+      if (m && /[^\s]/.test(m[0])) { brk = /[。．.!?！？…]/.test(m[0]) ? 2 : 1; t = t.slice(0, m.index) + (/\s$/.test(m[0]) ? ' ' : ''); }
+      t = t.replace(/[、。，．！？…]/g, '');
+      if (!t.trim()) { if (out.length && brk) out[out.length - 1].brk = Math.max(out[out.length - 1].brk, brk); continue; }
+      out.push({ t, s, e: Math.max(e, s), brk });
+    }
+    out.sort((a, b) => a.s - b.s);
+    // 前後 4 秒に歌のない 1〜2 文字は、聞き違いとして除く
+    const res = [];
+    for (let i = 0; i < out.length;) {
+      let j = i; while (j + 1 < out.length && out[j + 1].s - Math.min(out[j].e, out[j].s + 1.5) < 4) j++;
+      let chars = 0; for (let q = i; q <= j; q++) chars += [...out[q].t.trim()].length;
+      if (chars > 2) for (let q = i; q <= j; q++) res.push(out[q]);
+      i = j + 1;
+    }
+    return res;
+  };
+
+  /** 歌詞を行に分ける：歌の切れ目（次の音までが長いところ・句読点）で、1 行が 2〜4 小節になるように選ぶ。spb：1 拍の秒数 */
+  function splitLyricLines(T, bpb, barStart, spb) {
+    const n = T.length, lines = [];
+    const ioi = i => T[i + 1].fb - T[i].fb;
+    for (let a0 = 0; a0 < n;) {
+      let a1 = a0; while (a1 + 1 < n && ioi(a1) < 2 * bpb) a1++; // 2 小節ぶん歌がなければ、必ず分ける
+      const m = a1 - a0 + 1, best = new Float64Array(m + 1).fill(Infinity), from = new Int32Array(m + 1);
+      best[0] = 0;
+      for (let k = 1; k <= m; k++) {
+        const kEnd = a0 + k - 1; // この行の最後の文字
+        let w = 0;
+        for (let i = k - 1; i >= 0 && k - i <= 90; i--) {
+          const iS = a0 + i; w += textWidth(T[iS].t);
+          if (best[i] === Infinity) continue;
+          const endFb = kEnd < a1 ? T[kEnd + 1].fb : T[kEnd].fb + Math.min(bpb, Math.max(1, beatSpan(T[kEnd])));
+          const L = (endFb - T[iS].fb) / bpb, sec = L * bpb * spb;
+          // 長さ：4 小節あまりを超えない。短すぎる行（1 小節に満たない）も避ける。6 秒を超える行は、切れ目があれば分ける
+          let c = (L > 4.25 ? 4 * (L - 4.25) : L < 1 ? 2.5 * (1 - L) : L < 1.75 ? 0.3 : 0) + (sec > 6 ? 0.35 * (sec - 6) : 0);
+          if (w > 60) c += 0.05 * (w - 60);
+          if (i > 0) { // 行の始まりは、小節の頭か、その手前（弱起）が自然
+            const x = (((T[iS].fb - barStart) % bpb) + bpb) % bpb;
+            c += x >= bpb - 1.5 || x <= 0.5 ? 0 : x <= 1.5 ? 0.15 : 0.5;
+          }
+          if (kEnd < a1) c += 0.9 - 0.8 * (Math.min(ioi(kEnd), 3) - 1) - (T[kEnd].brk === 2 ? 1.6 : T[kEnd].brk === 1 ? 0.5 : 0);
+          if (best[i] + c < best[k]) { best[k] = best[i] + c; from[k] = i; }
+        }
+      }
+      const cut = []; for (let k = m; k > 0; k = from[k]) cut.push([a0 + from[k], a0 + k]);
+      cut.reverse().forEach(([i0, i1]) => lines.push({ i0, i1 }));
+      a0 = a1 + 1;
+    }
+    return lines;
+    function beatSpan(tk) { return tk.fe - tk.fb; }
+  }
+
+  /**
+   * 音源から聴き取ったコード（FW.recognize）と、書き起こした歌詞（時刻つき）から、歌詞つきの譜面を作る。
+   *  - 歌詞は、歌の切れ目で行に分ける。コードは、鳴り始めた時刻に歌っている文字の前に置く
+   *  - 歌のないところ（イントロ・間奏・アウトロ）は、見出しを付けて小節で書く
+   *  - 歌詞がなければ、時刻入りのコード表（8 小節ごと）にする
+   * できた譜面は、手で直せる「材料」として使う（そのあと音源と合わせ直して、小節割りを整える）
+   * @param {object} an FW.analyze の結果
+   * @param {object} rec FW.recognize の結果
+   * @param {{t:string, s:number, e:number}[]} tokens 歌詞（なければ空）
+   * @param {{perLine?:number, key?:boolean}} opts
+   * @returns {{text:string, lines:number, chars:number, bars:number, instBars:number}}
+   */
+  FW.audioSheet = function (an, rec, tokens, opts) {
+    opts = opts || {};
+    const bpb = rec.bpb, per = opts.perLine || 4, name = rec.beatName, first = rec.first, last = rec.last;
+    const barFloor = j => j - (((j - rec.barStart) % bpb) + bpb) % bpb;
+    const barCeil = j => { const f = barFloor(j); return f === j ? j : f + bpb; };
+    const runStart = j => j === first || name[j] !== name[j - 1];
+    /** 拍 [a, b) を小節ごとに書く */
+    const barCells = (a, b) => {
+      const cells = [];
+      for (let b0 = barFloor(a); b0 < b; b0 += bpb) {
+        const runs = [];
+        for (let j = Math.max(a, b0, first); j < Math.min(b, b0 + bpb, last + 1); j++) {
+          const l = runs[runs.length - 1];
+          if (l && l.name === name[j]) l.beats++; else runs.push({ name: name[j], beats: 1 });
+        }
+        if (runs.length) cells.push(renderRuns(runs));
+      }
+      return cells;
+    };
+    const rows = cells => { const o = []; for (let i = 0; i < cells.length; i += per) o.push('| ' + cells.slice(i, i + per).join(' | ') + ' |'); return o; };
+    const out = [];
+    if (opts.key !== false && rec.key) out.push('{key:' + rec.key + '}');
+    const totalBars = Math.ceil((last + 1 - barFloor(first)) / bpb);
+    const T = FW.cleanLyricTokens(tokens).filter(k => k.e > an.beats[first] && k.s < an.beatEnd[last]);
+    if (!T.length) {
+      // 歌詞なし：時刻入りのコード表（8 小節ごとに時刻。時刻は、音源と合わせ直すときの目安になる）
+      for (let b0 = barFloor(first); b0 <= last; b0 += 2 * per * bpb) {
+        const cells = barCells(b0, Math.min(last + 1, b0 + 2 * per * bpb));
+        if (!cells.length) continue;
+        out.push('', '{comment:' + mmss(an.beats[Math.max(first, b0)]) + '}', ...rows(cells));
+      }
+      return { text: out.join('\n').trim() + '\n', lines: 0, chars: 0, bars: totalBars, instBars: totalBars };
+    }
+    for (const k of T) { k.fb = beatAt(an, k.s); k.fe = Math.max(k.fb, beatAt(an, k.e)); k.jb = Math.min(last, Math.max(first, Math.floor(k.fb + 0.35))); }
+    const L = splitLyricLines(T, bpb, rec.barStart, 60 / rec.bpm);
+    // 拍の持ち主を、時間の順に決める：歌詞の行か、歌のない小節（イントロ・間奏・アウトロ）
+    const units = [], pk = Math.floor(bpb / 2);
+    let cursor = first, prev = null;
+    L.forEach((ln, k) => {
+      const bS = Math.max(T[ln.i0].jb, cursor);
+      const aBar = k === 0 ? barFloor(cursor) : barCeil(cursor), X = barCeil(bS);
+      const endBar = X - bS <= pk ? X : barFloor(bS); // 小節の後半から歌い出す（弱起）なら、その小節は前の区間に入れる
+      if (endBar - aBar >= (k === 0 ? 1 : 2) * bpb) {
+        if (prev) prev.o1 = aBar;
+        units.push({ kind: 'inst', a: aBar, b: endBar, label: k === 0 ? 'イントロ' : '間奏' });
+        ln.o0 = endBar;
+      } else if (!prev) ln.o0 = cursor;
+      else {
+        // 続けて歌う行：直前（1 拍以内）に鳴り始めたコードは、この行の頭に置く
+        let r0 = bS; while (r0 > cursor && !runStart(r0)) r0--;
+        ln.o0 = runStart(r0) && bS - r0 <= 1 ? r0 : bS;
+        prev.o1 = ln.o0;
+      }
+      ln.kind = 'lyric'; ln.gapBefore = prev ? T[ln.i0].fb - T[prev.i1 - 1].fb : 0;
+      units.push(ln); prev = ln;
+      cursor = Math.min(last + 1, Math.max(ln.o0, T[ln.i1 - 1].jb + 1));
+    });
+    const tailBar = barCeil(cursor);
+    if (last + 1 - tailBar >= bpb) { prev.o1 = tailBar; units.push({ kind: 'inst', a: tailBar, b: last + 1, label: 'アウトロ' }); }
+    else prev.o1 = last + 1;
+    // 書き出す
+    let chars = 0, instBars = 0;
+    const blank = () => { if (out.length && out[out.length - 1] !== '') out.push(''); };
+    blank();
+    units.forEach((u, ui) => {
+      if (u.kind === 'inst') {
+        const cells = barCells(u.a, u.b);
+        if (!cells.length) return;
+        instBars += cells.length;
+        blank(); out.push('{comment:' + u.label + '}', ...rows(cells), '');
+        return;
+      }
+      // 歌詞の行：コードは、鳴り始めた時刻に歌っている文字の前に置く（歌が少し先に出る分は見込む）
+      const marks = [];
+      for (let j = u.o0; j < u.o1; j++) {
+        if (!name[j]) continue;
+        if (runStart(j) || (j === u.o0 && barFloor(j) === j)) {
+          const t = an.beats[j] - 0.35 * (an.beatEnd[j] - an.beats[j]);
+          let idx = u.i0; while (idx < u.i1 && T[idx].s < t) idx++;
+          marks.push({ idx, nm: name[j] });
+        }
+      }
+      let txt = '', mi = 0;
+      for (let i = u.i0; i < u.i1; i++) {
+        // 単語の前の空白（英語など）は、コードの前に出す（「the [A]stones」の形）
+        if (mi < marks.length && marks[mi].idx === i && /^\s/.test(T[i].t)) txt += ' ';
+        while (mi < marks.length && marks[mi].idx === i) txt += '[' + marks[mi++].nm + ']';
+        txt += /\]$/.test(txt) ? T[i].t.replace(/^\s+/, '') : T[i].t; chars += [...T[i].t.trim()].length;
+      }
+      txt = txt.replace(/\s+/g, ' ').replace(/\s+$/, '') + marks.slice(mi).map(m => '[' + m.nm + ']').join(' ');
+      if (ui && units[ui - 1].kind === 'lyric' && u.gapBefore >= 1.5 * bpb) blank(); // 歌が 1 小節あまり空いたら、段落を分ける
+      out.push(txt.replace(/^\s+/, ''));
+    });
+    return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n', lines: L.length, chars, bars: totalBars, instBars };
   };
 
   // ---------------------------------------------------------------- ChordWiki 形式で出力

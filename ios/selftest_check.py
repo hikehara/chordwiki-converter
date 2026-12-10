@@ -11,6 +11,12 @@ checks = [
     ("音源で譜割り", r.get("audio", "").startswith("できました")),
     ("PDF の読み取り", "[C]Morning" in r.get("pdfOut", "") and "[F]Walking" in r.get("pdfOut", "")),
     ("画像の読み取り（OCR）", r.get("ocr", "").startswith("変換しました") and "Morning" in r.get("ocrOut", "")),
+    ("音源だけからコードを聴き取る", r.get("heard", "").startswith("できました") and all(c in r.get("heardOut", "") for c in ("[C]", "[G]", "[Am]", "[F]"))),
+    ("歌詞の書き起こしの設定が出る", r.get("sttSetting") is True),
+    # 書き起こしそのものは、使える環境（iOS 26 以降の実機）なら文字が返り、使えない環境ならその旨の文言が返る
+    ("歌詞の書き起こしに応える", isinstance(r.get("stt"), dict) and (r["stt"].get("tokens", 0) > 0 or bool(r["stt"].get("error")))),
+    # ページ → アプリ → ページの受け渡し：使える環境なら歌詞の入った譜面になり、使えない環境ならコードだけになってその旨が出る
+    ("音源だけから歌詞つきの譜面にする", r.get("sung", "").startswith("できました") and ("天気" in r.get("sungSheet", "") or "書き起こせませんでした" in r.get("sungNote", ""))),
 ]
 failed = 0
 for name, ok in checks:
