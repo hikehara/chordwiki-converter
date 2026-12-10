@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ChordWiki 変換ツール</title>
 <meta name="description" content="テキスト・PDF・スクショ・音源から、ChordWiki の書式（[C]歌詞）の譜面を作るツール">
-<meta name="theme-color" content="#fff6e6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#16131d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5fbe6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111a11" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -18,41 +18,41 @@
 html{scroll-padding-top:env(safe-area-inset-top,0px);background:radial-gradient(46rem 24rem at 108% -4rem,var(--glow1),transparent 62%),radial-gradient(38rem 26rem at -14rem 22rem,var(--glow2),transparent 64%),radial-gradient(44rem 30rem at 108% 64rem,var(--glow3),transparent 62%),var(--bg);background-repeat:no-repeat}
 body{margin:0}
 :root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-/* 見た目：ギターのサンバースト（金 → 橙 → チェリー）を主役に、段ごとに色を変える。
-   1 材料＝チェリー、2 譜面＝ターコイズ、3 設定＝アンバー、4 出力＝バイオレット。コードは、ルートの音ごとに色を分ける */
-:root{--bg:#fff6e6;--surface:#fffdf9;--field:#ffffff;--fg:#2b2230;--muted:#6d6272;--line:#ecdcc4;
---c1:#e03131;--c2:#f08c00;--c3:#0b9a8d;--c4:#6c4ad6;--blue:#1c6fd1;--pink:#d6336c;
---accent:#e03131;--on-accent:#ffffff;--warn:#b45309;--warn-bg:#fff0d2;--soft:#ffe8d2;--now-fg:#ffffff;
---hot:linear-gradient(118deg,#e8590c 0%,#e03131 52%,#c2255c 100%);
---glow1:rgba(255,183,3,.30);--glow2:rgba(11,154,141,.16);--glow3:rgba(108,74,214,.14);
---glass:rgba(255,246,230,.86);--shadow:0 1px 0 rgba(43,34,48,.04),0 14px 30px -16px rgba(190,90,30,.38);
+/* 見た目：明るい黄緑を基調に、段ごとに少しずつ色を変える。
+   1 材料＝緑、2 譜面＝青緑、3 設定＝黄緑、4 出力＝青。再生中の小節は黄色で光る。コードは、ルートの音ごとに色を分ける */
+:root{--bg:#f5fbe6;--surface:#fdfffa;--field:#ffffff;--fg:#1e2a1b;--muted:#5b6955;--line:#d9e8bd;
+--c1:#2f9e44;--c2:#82c91e;--c3:#0c8599;--c4:#1971c2;--blue:#1c7ed6;--pink:#d6336c;--coral:#e8590c;
+--accent:#2f9e44;--on-accent:#ffffff;--warn:#b45309;--warn-bg:#fff0d2;--soft:#e9f7c4;--now-fg:#2b2300;--ink:#12351a;
+--hot:linear-gradient(118deg,#d4f542 0%,#9be22d 42%,#4cc23a 100%);--now:linear-gradient(118deg,#fff06a,#ffd43b 60%,#ffc21a);
+--glow1:rgba(190,240,60,.42);--glow2:rgba(12,133,153,.13);--glow3:rgba(255,224,102,.30);
+--glass:rgba(245,251,230,.86);--shadow:0 1px 0 rgba(30,42,27,.04),0 14px 30px -16px rgba(70,130,30,.42);
 --hbar:86% 48%;--htxt:78% 29%;--hbg:100% 97%;
 --ui:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;
 --disp:"Hiragino Maru Gothic ProN","Hiragino Maru Gothic Pro","Zen Maru Gothic","M PLUS Rounded 1c","Hiragino Sans",system-ui,sans-serif;
 --latin:"Futura","Avenir Next","Century Gothic","Trebuchet MS",sans-serif;
 --mono:"Osaka-Mono",ui-monospace,"SFMono-Regular",Menlo,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#16131d;--surface:#211c2b;--field:#1a1622;--fg:#f4efe6;--muted:#aaa1b8;--line:#3a3248;
---c1:#ff6b6b;--c2:#ffb347;--c3:#2fd4c1;--c4:#a48bff;--blue:#6ab0ff;--pink:#ff7eb6;
---accent:#ff8a65;--on-accent:#1b1320;--warn:#ffc078;--warn-bg:#3b2a17;--soft:#33233a;
---glow1:rgba(255,140,40,.20);--glow2:rgba(47,212,193,.10);--glow3:rgba(164,139,255,.12);
---glass:rgba(22,19,29,.84);--shadow:0 1px 0 rgba(255,255,255,.03),0 16px 34px -18px rgba(0,0,0,.85);--hbar:82% 60%;--htxt:88% 77%;--hbg:42% 17%;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#16131d;--surface:#211c2b;--field:#1a1622;--fg:#f4efe6;--muted:#aaa1b8;--line:#3a3248;
---c1:#ff6b6b;--c2:#ffb347;--c3:#2fd4c1;--c4:#a48bff;--blue:#6ab0ff;--pink:#ff7eb6;
---accent:#ff8a65;--on-accent:#1b1320;--warn:#ffc078;--warn-bg:#3b2a17;--soft:#33233a;
---glow1:rgba(255,140,40,.20);--glow2:rgba(47,212,193,.10);--glow3:rgba(164,139,255,.12);
---glass:rgba(22,19,29,.84);--shadow:0 1px 0 rgba(255,255,255,.03),0 16px 34px -18px rgba(0,0,0,.85);--hbar:82% 60%;--htxt:88% 77%;--hbg:42% 17%;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111a11;--surface:#192318;--field:#131b12;--fg:#eef5e6;--muted:#9fb096;--line:#2f3d2b;
+--c1:#69db7c;--c2:#c0eb75;--c3:#3bc9db;--c4:#74c0fc;--blue:#74c0fc;--pink:#ff8fb8;--coral:#ffa94d;
+--accent:#8ce99a;--on-accent:#0f1f10;--warn:#ffc078;--warn-bg:#3b2a17;--soft:#263a1c;--ink:#12351a;
+--glow1:rgba(150,220,50,.16);--glow2:rgba(59,201,219,.09);--glow3:rgba(255,212,59,.08);
+--glass:rgba(17,26,17,.84);--shadow:0 1px 0 rgba(255,255,255,.03),0 16px 34px -18px rgba(0,0,0,.85);--hbar:82% 60%;--htxt:88% 77%;--hbg:42% 17%;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111a11;--surface:#192318;--field:#131b12;--fg:#eef5e6;--muted:#9fb096;--line:#2f3d2b;
+--c1:#69db7c;--c2:#c0eb75;--c3:#3bc9db;--c4:#74c0fc;--blue:#74c0fc;--pink:#ff8fb8;--coral:#ffa94d;
+--accent:#8ce99a;--on-accent:#0f1f10;--warn:#ffc078;--warn-bg:#3b2a17;--soft:#263a1c;--ink:#12351a;
+--glow1:rgba(150,220,50,.16);--glow2:rgba(59,201,219,.09);--glow3:rgba(255,212,59,.08);
+--glass:rgba(17,26,17,.84);--shadow:0 1px 0 rgba(255,255,255,.03),0 16px 34px -18px rgba(0,0,0,.85);--hbar:82% 60%;--htxt:88% 77%;--hbg:42% 17%;color-scheme:dark}
 *{box-sizing:border-box}
 body{color:var(--fg);font:15px/1.65 var(--ui);padding-left:max(14px,env(safe-area-inset-left,0px));padding-right:max(14px,env(safe-area-inset-right,0px));padding-block:18px 48px;}
 main{max-width:880px;margin:0 auto;display:grid;gap:16px}
-/* 見出し：サンバーストの帯に、サウンドホールと 6 本の弦 */
-.hero{position:relative;overflow:hidden;border-radius:22px;padding:20px 20px 18px;color:#fff;background:radial-gradient(15rem 10rem at 96% -10%,rgba(255,212,59,.95),rgba(255,212,59,0) 70%),var(--hot);box-shadow:var(--shadow)}
-.hero::before{content:"";position:absolute;right:-46px;top:-58px;width:190px;height:190px;border-radius:50%;border:14px solid rgba(255,255,255,.2);box-shadow:0 0 0 7px rgba(255,255,255,.1),inset 0 0 0 7px rgba(60,10,20,.12);pointer-events:none}
-.hero::after{content:"";position:absolute;right:0;top:14px;width:62%;height:72px;background:repeating-linear-gradient(to bottom,rgba(255,255,255,.5) 0 1px,transparent 1px 14px);-webkit-mask:linear-gradient(90deg,transparent,#000 55%);mask:linear-gradient(90deg,transparent,#000 55%);opacity:.55;pointer-events:none}
+/* 見出し：黄緑の帯に、サウンドホールと 6 本の弦 */
+.hero{position:relative;overflow:hidden;border-radius:22px;padding:20px 20px 18px;color:var(--ink);background:radial-gradient(15rem 10rem at 96% -10%,rgba(255,240,106,.95),rgba(255,240,106,0) 70%),var(--hot);box-shadow:var(--shadow)}
+.hero::before{content:"";position:absolute;right:-46px;top:-58px;width:190px;height:190px;border-radius:50%;border:14px solid rgba(255,255,255,.42);box-shadow:0 0 0 7px rgba(255,255,255,.2),inset 0 0 0 7px rgba(18,53,26,.1);pointer-events:none}
+.hero::after{content:"";position:absolute;right:0;top:14px;width:62%;height:72px;background:repeating-linear-gradient(to bottom,rgba(18,53,26,.4) 0 1px,transparent 1px 14px);-webkit-mask:linear-gradient(90deg,transparent,#000 55%);mask:linear-gradient(90deg,transparent,#000 55%);opacity:.55;pointer-events:none}
 .hero>*{position:relative;z-index:1}
-h1{font:700 25px/1.25 var(--disp);margin:0;text-wrap:balance;letter-spacing:.02em;text-shadow:0 1px 0 rgba(90,10,20,.25)}
+h1{font:700 25px/1.25 var(--disp);margin:0;text-wrap:balance;letter-spacing:.02em;text-shadow:0 1px 0 rgba(255,255,255,.45)}
 h1 .wm{font:800 27px/1 var(--latin);letter-spacing:-.01em;margin-right:.15em}
-.ver{display:inline-block;margin:8px 0 0;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;color:#fff;background:rgba(60,10,20,.22);font-variant-numeric:tabular-nums}
-.lead{color:rgba(255,255,255,.95);margin:8px 0 0;font-size:13px;max-width:62ch}
+.ver{display:inline-block;margin:8px 0 0;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;color:#eaffc2;background:rgba(18,53,26,.82);font-variant-numeric:tabular-nums}
+.lead{color:var(--ink);font-weight:500;margin:8px 0 0;font-size:13px;max-width:62ch}
 .meta{display:grid;grid-template-columns:2fr 2fr 1fr 1fr;gap:10px}
 @media(max-width:560px){.meta{grid-template-columns:1fr 1fr}}
 .f{display:grid;gap:4px;min-width:0}
@@ -81,14 +81,14 @@ section::before{content:"";position:absolute;left:22px;top:-1px;width:64px;heigh
 .s1{--k:var(--c1)}.s2{--k:var(--c3)}.s3{--k:var(--c2)}.s4{--k:var(--c4)}
 h2{font:700 17px/1.3 var(--disp);margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px}
 h2 .n{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:var(--k);color:#fff;font:800 15px/1 var(--latin);box-shadow:0 5px 12px -5px var(--k)}
-.s3 h2 .n{color:#3b2500}
+.s3 h2 .n{color:#1d3300}
 h2 small{font:400 12px/1.4 var(--ui);color:var(--muted)}
 [hidden]{display:none!important}
 .pick{display:grid;gap:12px}
 /* 材料 1 つぶん：ボタン・選んだファイルの名前・「外す」。狭い画面では名前を下の段に回す */
 .pk{display:grid;grid-template-columns:minmax(13em,auto) minmax(0,1fr) auto;gap:6px 12px;align-items:center}
 @media(max-width:560px){.pk{grid-template-columns:minmax(0,1fr) auto}.pk .filebtn{grid-area:1/1}.pk .x{grid-area:1/2}.pk .fn{grid-area:2/1/3/-1;white-space:normal;overflow-wrap:anywhere}}
-/* 材料を選ぶボタン：材料ごとに色としるしを変える（テキスト＝青、スクショ＝桃、ミュージック＝チェリー、音源＝ターコイズ） */
+/* 材料を選ぶボタン：材料ごとに色としるしを変える（テキスト＝青、スクショ＝桃、ミュージック＝橙、音源＝緑） */
 .filebtn{position:relative;display:inline-flex;align-items:center;justify-content:flex-start;gap:9px;font:inherit;font-size:14px;font-weight:700;letter-spacing:.02em;padding:8px 16px 8px 12px;border-radius:14px;border:1.5px solid currentColor;color:var(--bk,var(--accent));background:transparent;min-height:46px;cursor:pointer}
 .filebtn::before{content:"";flex:none;width:22px;height:22px;background:currentColor;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
 .filebtn::after{content:"";position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:.1;pointer-events:none;transition:opacity .15s}
@@ -97,12 +97,12 @@ h2 small{font:400 12px/1.4 var(--ui);color:var(--muted)}
 .filebtn:focus-within{outline:2px solid currentColor;outline-offset:2px}
 .b-doc{--bk:var(--blue);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1.8V8h4.2zM8 12v1.6h8V12zm0 3.6v1.6h8v-1.6z'/%3E%3C/svg%3E")}
 .b-img{--bk:var(--pink);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3.5 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 18h14l-4.5-6.5-3.5 4.6-2.5-3z'/%3E%3C/svg%3E")}
-.b-mus{--bk:var(--c1);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 4.5 20 2v13.2a3.3 3.3 0 1 1-2-3V6.6l-7 1.6v9a3.3 3.3 0 1 1-2-3z'/%3E%3C/svg%3E")}
-.b-aud{--bk:var(--c3);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11 3h2v18h-2zM7 7h2v10H7zM3 10h2v4H3zm12-4h2v12h-2zm4 4h2v4h-2z'/%3E%3C/svg%3E")}
+.b-mus{--bk:var(--coral);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 4.5 20 2v13.2a3.3 3.3 0 1 1-2-3V6.6l-7 1.6v9a3.3 3.3 0 1 1-2-3z'/%3E%3C/svg%3E")}
+.b-aud{--bk:var(--c1);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11 3h2v18h-2zM7 7h2v10H7zM3 10h2v4H3zm12-4h2v12h-2zm4 4h2v4h-2z'/%3E%3C/svg%3E")}
 button.x{font-weight:400;font-size:13px;padding:6px 12px;min-height:44px;background:transparent;color:var(--muted);border-color:var(--line)}
-/* 「ChordWiki に変換」：サンバーストのボタン */
-button.big{min-height:50px;padding:10px 30px;font:700 17px/1.2 var(--disp);letter-spacing:.04em;color:#fff;border:0;background:var(--hot);box-shadow:0 12px 24px -12px rgba(224,49,49,.9),inset 0 1px 0 rgba(255,255,255,.38)}
-button.big:hover{box-shadow:0 14px 28px -10px rgba(224,49,49,.95),inset 0 1px 0 rgba(255,255,255,.5)}
+/* 「ChordWiki に変換」：黄緑のボタン */
+button.big{min-height:50px;padding:10px 30px;font:700 17px/1.2 var(--disp);letter-spacing:.04em;color:var(--ink);border:0;background:var(--hot);box-shadow:0 12px 24px -12px rgba(60,160,40,.95),inset 0 1px 0 rgba(255,255,255,.55)}
+button.big:hover{box-shadow:0 14px 28px -10px rgba(60,160,40,1),inset 0 1px 0 rgba(255,255,255,.7)}
 button:disabled{opacity:.55;cursor:default}
 details{border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--field)}
 summary{cursor:pointer;font-size:14px;min-height:28px}
@@ -128,7 +128,7 @@ audio{width:100%;display:block}
 .cell .ch{font:700 13px/1.35 var(--mono);overflow-wrap:anywhere;color:var(--ht,var(--fg))}
 .cell.weak{border-color:var(--warn);background:var(--warn-bg)}
 .cell.weak .no::after{content:" 要確認";color:var(--warn);font-weight:700}
-.cell.now{background:var(--hot);border-color:transparent;color:var(--now-fg);box-shadow:0 8px 18px -8px rgba(224,49,49,.9);transform:scale(1.03)}
+.cell.now{background:var(--now);border-color:transparent;color:var(--now-fg);box-shadow:0 8px 18px -8px rgba(240,170,0,.95);transform:scale(1.03)}
 .cell .sg{font-size:11px;line-height:1.3;color:var(--warn);font-weight:700;overflow-wrap:anywhere}
 .cell.est{border-style:dashed;border-left-style:solid}
 .cell.est .no::after{content:" 推定";color:var(--muted);font-weight:700}
@@ -157,7 +157,7 @@ audio{width:100%;display:block}
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="ver" id="ver">版 14（2026-12-10）</p>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="ver" id="ver">版 15（2026-12-10）</p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
