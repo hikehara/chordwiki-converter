@@ -101,7 +101,7 @@ audio{width:100%}
 </head>
 <body>
 <main>
-<header><h1>ChordWiki 変換ツール</h1><p class="ver" id="ver">版 11（2026-12-10）</p>
+<header><h1>ChordWiki 変換ツール</h1><p class="ver" id="ver">版 12（2026-12-10）</p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section aria-labelledby="h1s">
@@ -139,7 +139,7 @@ audio{width:100%}
 <div class="f"><label for="gd">歌詞行の小節線</label><select id="gd"><option value="none">入れない</option><option value="inline">小節の頭に | を入れる</option></select></div>
 <div class="f"><label for="pl">1行の小節数</label><select id="pl"><option value="4">4</option><option value="2">2</option><option value="8">8</option></select></div>
 <div class="f"><label for="hd">8小節ごとの見出し（歌詞のない時刻入りのコード表）</label><select id="hd"><option value="none">なし</option><option value="bar">小節番号</option><option value="time">時刻と小節番号</option></select></div>
-<div class="f" id="lgrow" hidden><label for="lg">歌詞の書き起こし（音源だけのとき）</label><select id="lg"><option value="ja-JP">日本語</option><option value="en-US">英語</option><option value="off">しない（コードだけ）</option></select></div>
+<div class="f" id="lgrow" hidden><label for="lg">歌詞の書き起こし（音源から歌詞や歌の位置を聴き取るとき）</label><select id="lg"><option value="ja-JP">日本語</option><option value="en-US">英語</option><option value="off">しない（コードだけ）</option></select></div>
 </div>
 </details>
 </section>
@@ -160,6 +160,7 @@ audio{width:100%}
 <ul>
 <li>材料は、あるものだけで構いません。テキスト・PDF・スクショのどれか 1 つ（または貼り付け）で譜面になり、音源を加えると小節の区切りを整えます。</li>
 <li>音源だけを選んだとき（「2. 譜面」の欄が空のとき）は、音源からコードを聴き取り、時刻入りのコード表にします。<span id="sttnote" hidden>このアプリでは歌詞も書き起こし、歌詞の中にコードを置いた譜面にします（iOS 26 以降。書き起こしもこの端末の中だけで行います。初回だけ、書き起こしの部品を取り込むために通信します）。</span>コードも歌詞も音からの推定です。聞き違いは「2. 譜面」の欄で直して、もう一度「ChordWiki に変換」を押してください。聴き取りは、ステレオの音源のほうがよく当たります。</li>
+<li>歌詞を正確にしたいときは、音源に、歌詞の入った材料を加えてください。コードと歌詞の入った材料（U-FRET などのスクショ）を加えると、コードも歌詞もその材料のものを使い、音源は小節の区切りに使います。<span id="lyrnote" hidden>歌詞だけの材料（歌詞サイトのスクショ・歌詞のテキスト・貼り付け）を加えると、歌詞の文字は材料のまま使い、音源から聴き取ったコードを、歌っている位置に置きます。</span></li>
 <li>複数の材料を選ぶと、テキスト・PDF → スクショの順につなぎます。同じ曲の内容が重なっているときは 1 回分にまとめ、コードが多く書かれているほうの行を使います。</li>
 <li>読み違いや位置のずれは「2. 譜面」の欄で直して、もう一度「ChordWiki に変換」を押してください（材料を選び直さないかぎり、読み取りはやり直しません）。</li>
 <li>テキストは、[C]歌詞 の形でも、コード行のすぐ下に歌詞行を書いた形でも読めます。コード行の位置は文字幅（全角=2・半角=1）で合わせます。</li>
@@ -479,7 +480,7 @@ picked('fdoc',setDocs);picked('fimg',setImgs);picked('faud',fs=>setAudio(fs[0]))
 const NATIVE=(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.cwNative)||null;
 const STT=new Map(); // 歌詞の書き起こし（アプリ側に頼んで、返事を待っているもの）
 if(NATIVE){
-  q('fmusrow').hidden=false;q('musnote').hidden=false;q('lgrow').hidden=false;q('sttnote').hidden=false;
+  q('fmusrow').hidden=false;q('musnote').hidden=false;q('lgrow').hidden=false;q('sttnote').hidden=false;q('lyrnote').hidden=false;
   HINT.faud=q('faudn').textContent='未選択（m4a・mp3・wav。加えると譜割りを整えます。音源だけなら、コードと歌詞を聴き取ります）';
   q('fmus').addEventListener('click',()=>{status('ミュージックの曲を選んでください…');NATIVE.postMessage({type:'pickMusic'});});
   // アプリ側からの知らせ
@@ -591,9 +592,10 @@ function transcribe(x,sr,locale,note){
 // 音源だけのとき：どの音源を、どの設定で聴き取ったか（同じなら聴き取り直さない）
 const genKey=()=>S.audio?[S.audio.name,S.audio.size,S.audio.lastModified,bpmOf('bpm')||'auto',q('bp').value,q('gr').value,q('pl').value,NATIVE?q('lg').value:'-'].join('|'):'';
 /** 音源だけから譜面を作る：コードを聴き取り、アプリの中なら歌詞も書き起こして、歌詞の中にコードを置く */
-async function fromAudio(pg){
+/** 音源を聴く：コードを聴き取り、アプリの中なら歌詞も書き起こす（歌詞は、文字ごとの時刻つき） */
+async function hear(pg,bpmHint){
   pg.hidden=false;pg.value=0;
-  const an=await A.get(bpmOf('bpm'),null,pg,status);
+  const an=await A.get(bpmOf('bpm'),bpmHint,pg,status);
   status('コードを聴き取っています…');pg.removeAttribute('value');await new Promise(r=>setTimeout(r,30));
   const rec=FW.recognize(an,{beatsPerBar:+q('bp').value,grid:q('gr').value});
   let tokens=[],why='';
@@ -603,6 +605,10 @@ async function fromAudio(pg){
     try{const m=A.pcm();tokens=await transcribe(m.x,m.sr,lang,t=>{if(t)status(t);});}
     catch(e){console.error(e);why=errText(e);}
   }
+  return {an,rec,tokens,why,lang};
+}
+async function fromAudio(pg){
+  const {an,rec,tokens,why,lang}=await hear(pg,null);
   const g=FW.audioSheet(an,rec,tokens,{perLine:+q('pl').value});
   // 曲名とアーティスト：ミュージックの曲はその情報、ファイルは「曲名 - アーティスト.m4a」の形なら名前から
   const nm=/^(.+?) - (.+)\.[A-Za-z0-9]{2,5}$/.exec(S.audio.name||''),song=S.song||(nm?{title:nm[1],artist:nm[2]}:null);
@@ -617,11 +623,36 @@ async function fromAudio(pg){
   return {text:g.text,note,warn,lyrics:g.lines>0};
 }
 
+/**
+ * 歌詞だけの材料（コードなし）＋音源：歌詞の文字は材料のまま使い、音源の書き起こしと突き合わせて「いつ歌っているか」を決め、
+ * 音源から聴き取ったコードを歌詞の中に置く。できなかったときは why に理由を入れて返す
+ */
+async function fromLyrics(pg,raw,bpmHint){
+  if(!NATIVE)return {why:'web'};
+  if(q('lg').value==='off')return {why:'off'};
+  const h=await hear(pg,bpmHint);
+  if(h.why)return {why:h.why};
+  if(!h.tokens.length)return {why:'歌を聞き取れませんでした'};
+  // 曲名などは先頭に残し、歌詞の行だけを突き合わせる
+  const meta=[],body=[];
+  for(const l of raw.replace(/\r/g,'').split('\n'))(/^\s*\{\s*(title|t|subtitle|st|artist|key)\s*:/i.test(l)?meta:body).push(l);
+  const al=FW.alignLyrics(body.join('\n'),h.tokens);
+  if(!al.units||al.exact/al.units<0.15)return {why:'mismatch'};
+  const g=FW.audioSheet(h.an,h.rec,al.tokens,{perLine:+q('pl').value,clean:false});
+  let note='材料の歌詞 '+al.lines+' 行に、音源から聴き取ったコード '+h.rec.runs.length+' 個（キー '+h.rec.key+'）を置きました。歌詞の文字は材料のまま、置く位置は音源の歌から決めています（書き起こしと合った文字 '+Math.round(100*al.exact/al.units)+'%）';
+  if(al.loose)note+='・歌を聞き取れなかった '+al.loose+' 行は、前後から見当をつけて置きました';
+  if(al.added)note+='・材料にない歌 '+al.added+' 文字は、書き起こしで補いました';
+  note+='。コードは音からの推定です。聞き違いはこの欄で直して、もう一度「ChordWiki に変換」を押してください';
+  if(!h.rec.stereo)note+='（モノラルの音源のため、コードの聴き取りは粗めです）';
+  return {text:(meta.length?meta.join('\n')+'\n':'')+g.text,note};
+}
+
 const capoLine=(capo,shift)=>capo?'{comment:Capo '+capo+'}':shift?'{comment:'+(shift<=7?'Capo '+shift:'半音'+(12-shift)+'下げ')+'}':'';
 async function run(){
   const btn=q('go'),pg=q('pg');
   btn.disabled=true;status2('');
   let lacking=false; // いま読み取った材料に、歌詞の入っていない PDF があった
+  let srcNote='',srcWarn=''; // いま読み取った材料の報告
   try{
     // 1) 材料を読み取る（材料を選び直したときだけ）。欄に貼り付けてあった譜面も材料に数える
     const key=keyOf();
@@ -629,7 +660,7 @@ async function run(){
     if(key&&key!==S.readKey){
       pg.hidden=false;pg.removeAttribute('value');
       const r=await readSources(S.readKey===null?q('sheet').value:'',pg);
-      q('sheet').value=r.text;S.readKey=key;fitSheet();q('sheet').scrollTop=0;readNote(r.note,r.warn);lacking=!!r.warn;
+      q('sheet').value=r.text;S.readKey=key;fitSheet();q('sheet').scrollTop=0;readNote(r.note,r.warn);lacking=!!r.warn;srcNote=r.note;srcWarn=r.warn;
     }
     // 1') 材料が音源だけで、欄が空のとき（または、聴き取ったままの譜面で、音源や設定を変えたとき）：音源から譜面を作る
     let heard=false;
@@ -641,11 +672,16 @@ async function run(){
       }
     }
     // 2) 譜面にする：コード行＋歌詞行の形なら [C]歌詞 の形へ。曲の情報は入力欄を優先
-    let text=q('sheet').value;
-    if(!text.trim()){status(key?'譜面が読み取れませんでした。「2. 譜面」に貼り付けるか、材料を選び直してください':'材料を選ぶか、「2. 譜面」に貼り付けてください');return;}
-    if(SH.hasChordLines(text))text=SH.fromPlain(text)+'\n';
-    text=SH.withMeta(text,{title:q('ti').value,artist:q('ar').value,key:q('ke').value,capo:q('ca').value});
-    const sheet=FW.parseSheet(text);
+    if(!q('sheet').value.trim()){status(key?'譜面が読み取れませんでした。「2. 譜面」に貼り付けるか、材料を選び直してください':'材料を選ぶか、「2. 譜面」に貼り付けてください');return;}
+    const prep=()=>{let t=q('sheet').value;if(SH.hasChordLines(t))t=SH.fromPlain(t)+'\n';return SH.withMeta(t,{title:q('ti').value,artist:q('ar').value,key:q('ke').value,capo:q('ca').value});};
+    let text=prep(),sheet=FW.parseSheet(text);
+    // 2') 歌詞だけの材料（コードなし）と音源があるとき：歌詞は材料のまま、コードは音源から聴き取って、歌詞の中に置く
+    let lyrWhy='';
+    if(A.has()&&!sheet.blocks.length&&sheet.lines.some(l=>l.kind==='lyric'&&/[぀-鿿A-Za-z]/.test(l.lead))){
+      const r=await fromLyrics(pg,q('sheet').value,sheet.bpmHint);
+      if(r.text){q('sheet').value=r.text;fitSheet();q('sheet').scrollTop=0;readNote((srcNote?srcNote+'　→　':'')+r.note,srcWarn);heard='コード';text=prep();sheet=FW.parseSheet(text);}
+      else lyrWhy=r.why;
+    }
     S.title=sheet.meta.title||'';
     const per=+q('pl').value,orig=q('og').checked;
     let out,msg,shift=0;
@@ -654,7 +690,12 @@ async function run(){
       msg='変換しました（音源なし）。音源を加えると譜割りを整えます';
     }else if(!sheet.blocks.length){
       out=text.trim()+'\n';P.hide();
-      msg='コードが見つからないため、音源は使わずに出力しました（[C] のような書式か確認してください）';
+      msg='コードが見つからないため、音源は使わずに出力しました'+(
+        lyrWhy==='web'?'。歌詞だけの材料に音源からコードを置くのは、iPhone・iPad 用のアプリで使えます（歌っている位置を、音源から聴き取る必要があるため）'
+        :lyrWhy==='off'?'。歌詞にコードを置くには、「音源を使うときの設定」の「歌詞の書き起こし」で言語を選んでください'
+        :lyrWhy==='mismatch'?'。材料の歌詞と、音源の歌が合いませんでした（別の曲か、言語の設定が違うかもしれません）'
+        :lyrWhy?'。歌っている位置を聴き取れず、歌詞にコードを置けませんでした（'+lyrWhy+'）'
+        :'（[C] のような書式か確認してください）');
     }else{
       pg.hidden=false;pg.value=0;
       const an=await A.get(bpmOf('bpm'),sheet.bpmHint,pg,status);
