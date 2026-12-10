@@ -105,6 +105,7 @@ h2 small{font:400 12px/1.4 var(--ui);color:var(--muted)}
 .b-doc{--bk:var(--blue);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1.8V8h4.2zM8 12v1.6h8V12zm0 3.6v1.6h8v-1.6z'/%3E%3C/svg%3E")}
 .b-img{--bk:var(--pink);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3.5 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 18h14l-4.5-6.5-3.5 4.6-2.5-3z'/%3E%3C/svg%3E")}
 .b-mus{--bk:var(--coral);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 4.5 20 2v13.2a3.3 3.3 0 1 1-2-3V6.6l-7 1.6v9a3.3 3.3 0 1 1-2-3z'/%3E%3C/svg%3E")}
+.b-vid{--bk:var(--coral);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 5h11a2 2 0 0 1 2 2v2.6l4-2.7v10.2l-4-2.7V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'/%3E%3C/svg%3E")}
 .b-aud{--bk:var(--teal);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11 3h2v18h-2zM7 7h2v10H7zM3 10h2v4H3zm12-4h2v12h-2zm4 4h2v4h-2z'/%3E%3C/svg%3E")}
 button.x{font-weight:400;font-size:13px;padding:6px 12px;min-height:44px;background:transparent;color:var(--muted);border-color:var(--line)}
 /* 「ChordWiki に変換」：紺のボタン */
@@ -185,6 +186,7 @@ meter{width:120px;height:10px}
 <div class="thumbs" id="thumbs"></div>
 <div class="pk" id="fmusrow" hidden><button type="button" class="filebtn b-mus" id="fmus">ミュージックから選ぶ</button><span class="fn" id="fmusn">iTunes Store で購入した曲（この端末にダウンロード済みのもの）</span></div>
 <div class="pk"><label class="filebtn b-aud">音源を選ぶ<input type="file" id="faud" accept="audio/*,.m4a,.mp3,.wav,.aac,.aif,.aiff"></label><span class="fn" id="faudn">未選択（m4a・mp3・wav。加えると譜割りを整えます。音源だけなら、コードを聴き取ります）</span><button type="button" class="x" id="faudx" hidden aria-label="音源を外す">外す</button></div>
+<div class="pk" id="fvidrow" hidden><label class="filebtn b-vid">動画を選ぶ<input type="file" id="fvid" accept="video/*,.mp4,.mov,.m4v,.webm"></label><span class="fn" id="fvidn">画面収録などの動画（音だけを取り出して、音源として使います）</span></div>
 <div class="pk yt" id="fytrow" hidden><input type="url" id="yturl" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="YouTube の URL を貼り付け（例：https://youtu.be/…）" aria-label="YouTube の URL"><button type="button" class="filebtn b-yt" id="fyt">動画を開いて聴き取る</button></div>
 <div class="ytbox" id="ytbox" hidden>
 <div class="ytwrap"><iframe id="ytf" title="YouTube の動画" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
@@ -261,6 +263,7 @@ meter{width:120px;height:10px}
 <li>カポ付きの形で書かれた譜面は、実際の音とのずれ（半音いくつ）を自動で見つけて {comment:Capo n} を添えます。「原曲キーで出力する」を選ぶと、その数だけ半音上げた名前（フラット表記）で書きます。</li>
 <li>出力は ChordWiki に貼れる譜面だけです。時刻・小節番号・テンポ・「要確認」の一覧は出力には書かず、この画面の確認欄に表示します。「要確認」の小節に添えた候補（例：F→Am7？）は音から見た推定なので、耳で確かめて直してください。</li>
 <li>小節の数が倍や半分に見えるときは、テンポ欄に数字を入れてやり直してください。</li>
+<li id="vidnote" hidden>iPhone・iPad で、音を出さずに YouTube などの曲を取り込みたいときは、「画面収録」を使います。コントロールセンターで画面収録を始めて動画を再生し（音量を下げても、イヤホンをつないでいても、端末の中の音が録れます）、曲が終わったら収録を止めます。その動画を「動画を選ぶ」（写真ライブラリ）で選ぶと、音だけを取り出して音源にします。動画も、この端末の中だけで処理します。広告などの余分な部分は、写真アプリの編集で切っておいてください。動画から音を取り出せなかったときは、「ショートカット」アプリの「メディアをエンコード」（オーディオのみ）で音だけのファイルにして、「音源を選ぶ」で選びます。</li>
 <li id="ytnote2" hidden>YouTube の動画は、保存（ダウンロード）はせず、再生している音をその場で聴き取ります。そのため、曲の長さと同じだけ時間がかかります。聴き取った音は、この画面を閉じると消えます。パソコンの Chrome・Edge では、タブの音をそのまま取り込みます（音は劣化しません）。iPhone・iPad・Safari などでは、スピーカーから出した音をマイクで聴き取ります（コードの聴き取りは粗くなります）。歌詞とコードのテキストや PDF も一緒に選ぶと、その譜面を、聴き取った音に合わせて小節に割ります。</li>
 <li id="musnote" hidden>「ミュージックから選ぶ」で選べるのは、iTunes Store で購入した曲や CD から取り込んだ曲のうち、この端末にダウンロード済みのものです。Apple Music（定額）の曲は保護されているため使えません。</li>
 </ul>
@@ -278,15 +281,23 @@ const abs=p=>new URL(p,location.href).href;
 const readBuf=f=>f.arrayBuffer?f.arrayBuffer():new Promise((ok,ng)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>ng(r.error);r.readAsArrayBuffer(f);});
 function decodeText(buf){try{return new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch(e){try{return new TextDecoder('shift_jis').decode(buf);}catch(e2){return new TextDecoder().decode(buf);}}}
 class UserError extends Error{} // そのまま画面に出してよい文言のエラー
+// 動画（画面収録など）も、音源として読める：音だけを取り出して使う。動画は大きいので、上限を決めておく
+const isVideo=f=>!!f&&(/^video\//.test(f.type||'')||(!/^audio\//.test(f.type||'')&&/\.(mov|m4v|mp4|webm|mkv|avi)$/i.test(f.name||'')));
+const VIDEO_MAX=400e6;
+const VIDEO_TIP='iPhone・iPad では、「ショートカット」アプリの「メディアをエンコード」（オーディオのみ）で音だけのファイルにして、「音源を選ぶ」で選んでください';
 async function decodeAudio(f){
-  const buf=await readBuf(f);
+  const vid=isVideo(f);
+  if(vid&&f.size>VIDEO_MAX)throw new UserError('この動画は大きすぎて、音を取り出せません（'+Math.round(f.size/1e6)+'MB。'+Math.round(VIDEO_MAX/1e6)+'MB まで）。短く切るか、'+VIDEO_TIP);
+  let buf;
+  try{buf=await readBuf(f);}
+  catch(e){if(!vid)throw e;console.error(e);throw new UserError('この動画を読み込めませんでした（大きすぎるのかもしれません）。'+VIDEO_TIP);}
   const AC=window.AudioContext||window.webkitAudioContext;
   if(!AC)throw new UserError('このブラウザは音声の解析に対応していません');
   const ctx=new AC();
   try{
     let ab;
     try{ab=await new Promise((ok,ng)=>{const p=ctx.decodeAudioData(buf,ok,ng);if(p&&p.catch)p.catch(ng);});}
-    catch(e){console.error(e);throw new UserError('この音源は読み込めませんでした（m4a・mp3・wav に対応しています）');}
+    catch(e){console.error(e);throw new UserError(vid?'この動画の音は取り出せませんでした（このブラウザでは読めない形式です）。'+VIDEO_TIP:'この音源は読み込めませんでした（m4a・mp3・wav に対応しています）');}
     const n=ab.length,ch=ab.numberOfChannels,x=new Float32Array(n);
     for(let c=0;c<ch;c++){const d=ab.getChannelData(c);for(let i=0;i<n;i++)x[i]+=d[i]/ch;}
     // ステレオなら、左右の差（歌やベースなど中央の音が消える）も作る。譜面なしでコードを聴き取るときに使う
@@ -573,7 +584,8 @@ async function fillSongInfo(f,song){
   let t={};
   try{
     const mp3=/\.mp3$/i.test(f.name)||f.type==='audio/mpeg';
-    if(mp3||/\.(m4a|mp4|aac|m4b)$/i.test(f.name)||/mp4|m4a/.test(f.type))t=FW.readTags(await readBuf(mp3?f.slice(0,2*1024*1024):f));
+    if(isVideo(f)){/* 動画には曲の情報が入っていないので、読まない */}
+    else if(mp3||/\.(m4a|mp4|aac|m4b)$/i.test(f.name)||/mp4|m4a/.test(f.type))t=FW.readTags(await readBuf(mp3?f.slice(0,2*1024*1024):f));
   }catch(e){console.error(e);}
   if(S.audio!==f)return; // 読んでいる間に、別の音源に替わった
   const nm=/^(.+?) - (.+)\.[A-Za-z0-9]{2,5}$/.exec(f.name||''),s=song||{};
@@ -583,6 +595,8 @@ async function fillSongInfo(f,song){
 function setAudio(f,song){S.audio=f;S.song=f?(song||null):null;showNames('faud',f?[f]:[],f?f.name:'');A.setFile(f);P.setFile(f);if(!f)P.hide();else fillSongInfo(f,song);}
 const picked=(id,fn)=>q(id).addEventListener('change',e=>{const fs=[...(e.target.files||[])];if(!fs.length)return;fn(fs);status('「ChordWiki に変換」を押してください');});
 picked('fdoc',setDocs);picked('fimg',setImgs);picked('faud',fs=>setAudio(fs[0]));
+// 動画を選ぶ：その動画を、そのまま音源として扱う（音だけを使う）。同じ動画を選び直せるよう、入力欄は空に戻す
+q('fvid').addEventListener('change',e=>{const f=(e.target.files||[])[0];e.target.value='';if(!f)return;q('faud').value='';setAudio(f);status('動画を選びました（音だけを使います）。「ChordWiki に変換」を押してください');});
 // ---- iPhone・iPad 用のアプリ（ios/）の中で動いているとき：アプリ側とのやり取り
 // アプリは、ミュージックの曲を選ぶ画面・共有シート・クリップボードを受け持つ。ブラウザで開いているときは何もしない
 const NATIVE=(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.cwNative)||null;
@@ -628,7 +642,7 @@ const loadListen=()=>Y.L?Promise.resolve(Y.L):(Y.loading||(Y.loading=new Promise
 const YT_NOTE={
   tab:'「聴き取りを始める」を押すと、ブラウザが「このタブの共有」を確かめます。「タブの音声も共有する」をオンにしたまま許可してください。動画を最初から再生し、終わると自動で止まります（曲の長さだけ時間がかかります）。動画の前に広告が流れたときは、広告が終わってから「最初からやり直す」を押してください。途中で止めたり、プレーヤーの音量を変えたりしないでください（音を出したくないときは、プレーヤーではなく、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします。どちらでも音は取り込めます）。',
   other:'上の画面で再生できない動画のときに使います。先に YouTube を別のタブで開き（下のリンク）、「聴き取りを始める」を押して、共有の画面でそのタブを選び、「タブの音声も共有する」をオンにして共有します。そのタブで動画を最初から再生してください。音が 8 秒止まると自動で終わります（このタブに戻って「聴き取りを終える」を押しても構いません）。広告などが入ってしまったときは、このタブで「最初からやり直す」を押してから、動画を最初から再生し直します。音を出したくないときは、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします（動画の側の音量は下げないでください）。',
-  mic:'「聴き取りを始める」を押してマイクを許可し、動画を再生してスピーカーから音を出してください（別の機器で再生しても構いません。イヤホンでは聴き取れません）。曲が終わったら「聴き取りを終える」を押します。まわりを静かにして、音量は大きめにしてください。曲の頭から録り直すときは「最初からやり直す」を押します。マイクで聴き取るときは、音を出す必要があります（iPhone・iPad では、音を出さずに取り込むことはできません。音を出せないときは、パソコンの Chrome・Edge をお使いください）。'
+  mic:'「聴き取りを始める」を押してマイクを許可し、動画を再生してスピーカーから音を出してください（別の機器で再生しても構いません。イヤホンでは聴き取れません）。曲が終わったら「聴き取りを終える」を押します。まわりを静かにして、音量は大きめにしてください。曲の頭から録り直すときは「最初からやり直す」を押します。マイクで聴き取るときは、音を出す必要があります。音を出せないときは、iPhone・iPad の「画面収録」で動画を録り、「閉じる」を押してから「動画を選ぶ」でその動画を選んでください（音量を下げても、イヤホンをつないでいても録れます）。パソコンの Chrome・Edge なら、音を出さずにそのまま取り込めます。'
 };
 function ytNote(){
   const el=q('ytnote'),m=q('ytm').value;el.textContent=YT_NOTE[m]||'このブラウザでは、音を取り込めません。';
@@ -748,7 +762,7 @@ function ytClose(){
   Y.id=null;q('ytbox').hidden=true;yst('');
 }
 if(!NATIVE){
-  q('fytrow').hidden=false;q('ytlead').hidden=false;q('ytnote2').hidden=false;
+  q('fytrow').hidden=false;q('ytlead').hidden=false;q('ytnote2').hidden=false;q('fvidrow').hidden=false;q('vidnote').hidden=false;
   loadListen().catch(()=>{}); // 先に読み込んでおく（ボタンを押してから待たせない）
   q('fyt').addEventListener('click',ytOpen);
   q('yturl').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ytOpen();}});
