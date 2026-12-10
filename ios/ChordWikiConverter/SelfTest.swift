@@ -5,25 +5,35 @@ import WebKit
 
 /// 自動の動作確認（シミュレータ用）。`-cwSelfTest` を付けて起動すると、アプリの中のページで
 /// テキスト・音源（アプリ → ページの受け渡し）・PDF・画像の読み取り・音源だけからの聴き取りを順に動かし、
-/// 最後に歌詞の書き起こし（合成した声で）を試して、結果を 1 行で出力して終了する。
+/// 最後に歌詞の書き起こし（合成した声で）を試して、結果を 1 行で出力して終了する（同じ内容を、一時フォルダの selftest-result.json にも残す）。
 /// ミュージックの曲を選ぶ画面そのものは、実機でしか確かめられない。歌詞の書き起こしは、シミュレータでは使えないことがある
 extension WebViewController {
     private static var selfTestStarted = false
 
+    /// 結果の置き場所。確かめる側（GitHub Actions）は、まずこのファイルを読む
+    nonisolated private static var selfTestResultURL: URL { FileManager.default.temporaryDirectory.appendingPathComponent("selftest-result.json") }
+
+    /// 結果の 1 行を出して終わる。出力（疑似端末）は、読み手に届く前にアプリが終わると途中で切れることがある
+    /// （遅いシミュレータで、結果の行が途中までしか届かなかった）ので、同じ内容をファイルにも残してから終わる
+    nonisolated private static func selfTestFinish(_ line: String, code: Int32) -> Never {
+        try? line.write(to: selfTestResultURL, atomically: true, encoding: .utf8)
+        print("CWSELFTEST " + line); fflush(stdout)
+        exit(code)
+    }
+
     /// ページの読み込みが 90 秒たっても終わらなければ、そのことを出して終わる
     func selfTestWatchPageLoad() {
+        try? FileManager.default.removeItem(at: Self.selfTestResultURL)
         print("CWSELFTEST-PROGRESS launched"); fflush(stdout)
         DispatchQueue.main.asyncAfter(deadline: .now() + 90) {
             guard !Self.selfTestStarted else { return }
-            print("CWSELFTEST {\"error\":\"page did not finish loading in 90 s\"}"); fflush(stdout)
-            exit(1)
+            WebViewController.selfTestFinish("{\"error\":\"page did not finish loading in 90 s\"}", code: 1)
         }
     }
 
     func selfTestLoadFailed(_ error: Error) {
         guard ProcessInfo.processInfo.arguments.contains("-cwSelfTest") else { return }
-        print("CWSELFTEST {\"error\":\"page load failed: \(String(describing: error).replacingOccurrences(of: "\"", with: "'"))\"}"); fflush(stdout)
-        exit(1)
+        WebViewController.selfTestFinish("{\"error\":\"page load failed: \(String(describing: error).replacingOccurrences(of: "\"", with: "'"))\"}", code: 1)
     }
 
     func runSelfTest() {
@@ -54,9 +64,8 @@ extension WebViewController {
         // 見張り：9 分たっても終わらなければ、その時点の画面の状態を出して終わる
         DispatchQueue.main.asyncAfter(deadline: .now() + 540) { [weak self] in
             self?.webView_callAsync("return JSON.stringify({timeout:true,status:document.getElementById('st').textContent,note:document.getElementById('rst').textContent,audio:document.getElementById('faudn').textContent,out:document.getElementById('out').value.slice(0,200)});", arguments: [:]) { result in
-                if case .success(let value) = result { print("CWSELFTEST " + ((value as? String) ?? "{\"timeout\":true}")) } else { print("CWSELFTEST {\"timeout\":true}") }
-                fflush(stdout)
-                exit(1)
+                if case .success(let value) = result, let text = value as? String { WebViewController.selfTestFinish(text, code: 1) }
+                WebViewController.selfTestFinish("{\"timeout\":true}", code: 1)
             }
         }
 
@@ -73,9 +82,7 @@ extension WebViewController {
                     for (k, v) in more { all[k] = v }
                     if let data = try? JSONSerialization.data(withJSONObject: all), let text = String(data: data, encoding: .utf8) { line = text }
                 }
-                print("CWSELFTEST " + line)
-                fflush(stdout)
-                exit(0)
+                WebViewController.selfTestFinish(line, code: 0)
             }
             if let self { self.selfTestTranscribe(completion: finish) } else { finish(["stt": ["error": "no view"]]) }
         }
