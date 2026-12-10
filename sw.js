@@ -5,7 +5,7 @@
 //    アイコンは「キャッシュ優先」：一度取れば取り直さない。版が上がっても引き継ぐ
 //  - 歌詞の書き起こしのモデル（約 250MB）は、別のドメインから取り込み、書き起こしの部品が自分で保存する（ここでは扱わない）
 const PREFIX = 'chordwiki-converter-';
-const CACHE = PREFIX + 'v21';
+const CACHE = PREFIX + 'v22';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fuwari.js', './sheet.js', './listen.js', './stt-worker.js'];
 const isStatic = (url) => /\/vendor\//.test(url.pathname) || /\.(png|ico)$/.test(url.pathname);
 

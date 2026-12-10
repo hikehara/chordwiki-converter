@@ -86,6 +86,8 @@
     play() { this.cmd('playVideo'); }
     pause() { this.cmd('pauseVideo'); }
     seek(t) { this.cmd('seekTo', [t, true]); }
+    /** 再生の速さ（1＝標準）。聴き取りは標準の速さで行う（速くした音は、コードも小節も正しく聴き取れない） */
+    setRate(r) { this.cmd('setPlaybackRate', [r]); }
     _onMsg(e) {
       if (e.origin !== L.EMBED_ORIGIN || e.source !== this.f.contentWindow) return;
       let d = e.data;
@@ -100,7 +102,7 @@
       if (d.event === 'onStateChange' && typeof d.info === 'number') this.info.playerState = d.info;
       else if (d.info && typeof d.info === 'object') {
         const i = d.info;
-        for (const k of ['playerState', 'currentTime', 'duration']) if (typeof i[k] === 'number' && isFinite(i[k])) this.info[k] = i[k];
+        for (const k of ['playerState', 'currentTime', 'duration', 'playbackRate']) if (typeof i[k] === 'number' && isFinite(i[k])) this.info[k] = i[k];
         const v = i.videoData;
         if (v && typeof v === 'object') {
           if (typeof v.title === 'string' && v.title) this.info.title = v.title;

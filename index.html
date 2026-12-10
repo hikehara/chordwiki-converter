@@ -175,7 +175,7 @@ meter{width:120px;height:10px}
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 21（2026-12-10）</span></p>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 22（2026-12-10）</span></p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。<span id="ytlead" hidden>YouTube の動画は、再生した音を聴き取って音源にします。</span>選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
@@ -263,7 +263,7 @@ meter{width:120px;height:10px}
 <li>カポ付きの形で書かれた譜面は、実際の音とのずれ（半音いくつ）を自動で見つけて {comment:Capo n} を添えます。「原曲キーで出力する」を選ぶと、その数だけ半音上げた名前（フラット表記）で書きます。</li>
 <li>出力は ChordWiki に貼れる譜面だけです。時刻・小節番号・テンポ・「要確認」の一覧は出力には書かず、この画面の確認欄に表示します。「要確認」の小節に添えた候補（例：F→Am7？）は音から見た推定なので、耳で確かめて直してください。</li>
 <li>小節の数が倍や半分に見えるときは、テンポ欄に数字を入れてやり直してください。</li>
-<li id="vidnote" hidden>iPhone・iPad で、音を出さずに YouTube などの曲を取り込みたいときは、「画面収録」を使います。コントロールセンターで画面収録を始めて動画を再生し（音量を下げても、イヤホンをつないでいても、端末の中の音が録れます）、曲が終わったら収録を止めます。その動画を「動画を選ぶ」（写真ライブラリ）で選ぶと、音だけを取り出して音源にします。動画も、この端末の中だけで処理します。広告などの余分な部分は、写真アプリの編集で切っておいてください。動画から音を取り出せなかったときは、「ショートカット」アプリの「メディアをエンコード」（オーディオのみ）で音だけのファイルにして、「音源を選ぶ」で選びます。</li>
+<li id="vidnote" hidden>iPhone・iPad で、音を出さずに YouTube などの曲を取り込みたいときは、「画面収録」を使います。コントロールセンターで画面収録を始めて、動画を標準の速さ（1 倍）で、曲の最初から最後まで再生し（音量を下げても、イヤホンをつないでいても、端末の中の音が録れます）、曲が終わったら収録を止めます。速く再生した動画や、曲の一部だけの動画では、コードも小節も正しく聴き取れません。その動画を「動画を選ぶ」（写真ライブラリ）で選ぶと、音だけを取り出して音源にします。動画も、この端末の中だけで処理します。広告などの余分な部分は、写真アプリの編集で切っておいてください。動画から音を取り出せなかったときは、「ショートカット」アプリの「メディアをエンコード」（オーディオのみ）で音だけのファイルにして、「音源を選ぶ」で選びます。</li>
 <li id="ytnote2" hidden>YouTube の動画は、保存（ダウンロード）はせず、再生している音をその場で聴き取ります。そのため、曲の長さと同じだけ時間がかかります。聴き取った音は、この画面を閉じると消えます。パソコンの Chrome・Edge では、タブの音をそのまま取り込みます（音は劣化しません）。iPhone・iPad・Safari などでは、スピーカーから出した音をマイクで聴き取ります（コードの聴き取りは粗くなります）。歌詞とコードのテキストや PDF も一緒に選ぶと、その譜面を、聴き取った音に合わせて小節に割ります。</li>
 <li id="musnote" hidden>「ミュージックから選ぶ」で選べるのは、iTunes Store で購入した曲や CD から取り込んだ曲のうち、この端末にダウンロード済みのものです。Apple Music（定額）の曲は保護されているため使えません。</li>
 </ul>
@@ -311,13 +311,20 @@ const errText=err=>err instanceof UserError?err.message:'うまくいきませ�
 const bpmOf=id=>{const v=parseFloat(String(q(id).value).normalize('NFKC'));return v>30&&v<300?v:null;};
 // 音源の解析は、同じ音源・同じテンポ指定なら使い回す
 function makeAnalyzer(){
-  const st={file:null,mono:null,side:null,sr:0,an:null,key:''};
+  const st={file:null,mono:null,side:null,sr:0,an:null,key:'',cut:null};
   return {
-    setFile(f){st.file=f;st.mono=null;st.side=null;st.an=null;},
+    setFile(f){st.file=f;st.mono=null;st.side=null;st.an=null;st.cut=null;},
     has(){return !!st.file;},
     pcm(){return {x:st.mono,sr:st.sr};},
+    /** 音を最後まで読み取れなかったとき：{got:読み取れた秒数, full:本来の秒数}。読み取れていれば null */
+    cut(){return st.cut;},
     async get(bpm,bpmHint,pg,status){
-      if(!st.mono){status('音源を読み込んでいます…');pg.removeAttribute('value');const d=await decodeAudio(st.file);st.mono=d.x;st.side=d.side;st.sr=d.sr;}
+      if(!st.mono){
+        status('音源を読み込んでいます…');pg.removeAttribute('value');const d=await decodeAudio(st.file);st.mono=d.x;st.side=d.side;st.sr=d.sr;
+        // 再生欄が知っている長さより、ずっと短くしか読めていないとき（ブラウザが動画などの音を途中までしか読めない）は、覚えておいて知らせる
+        const got=d.x.length/d.sr,full=q('au').duration;
+        st.cut=isFinite(full)&&full>0&&got<full*0.6&&full-got>10?{got,full}:null;
+      }
       const key=(bpm||'auto')+'|'+(bpmHint||'');
       if(!st.an||st.key!==key){pg.value=0;st.an=await FW.analyze(st.mono,st.sr,{bpm,bpmHint,side:st.side},(p,m)=>{pg.value=p;status(m+'…');});st.key=key;}
       return st.an;
@@ -640,9 +647,9 @@ const loadListen=()=>Y.L?Promise.resolve(Y.L):(Y.loading||(Y.loading=new Promise
   document.head.appendChild(s);
 })));
 const YT_NOTE={
-  tab:'「聴き取りを始める」を押すと、ブラウザが「このタブの共有」を確かめます。「タブの音声も共有する」をオンにしたまま許可してください。動画を最初から再生し、終わると自動で止まります（曲の長さだけ時間がかかります）。動画の前に広告が流れたときは、広告が終わってから「最初からやり直す」を押してください。途中で止めたり、プレーヤーの音量を変えたりしないでください（音を出したくないときは、プレーヤーではなく、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします。どちらでも音は取り込めます）。',
-  other:'上の画面で再生できない動画のときに使います。先に YouTube を別のタブで開き（下のリンク）、「聴き取りを始める」を押して、共有の画面でそのタブを選び、「タブの音声も共有する」をオンにして共有します。そのタブで動画を最初から再生してください。音が 8 秒止まると自動で終わります（このタブに戻って「聴き取りを終える」を押しても構いません）。広告などが入ってしまったときは、このタブで「最初からやり直す」を押してから、動画を最初から再生し直します。音を出したくないときは、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします（動画の側の音量は下げないでください）。',
-  mic:'「聴き取りを始める」を押してマイクを許可し、動画を再生してスピーカーから音を出してください（別の機器で再生しても構いません。イヤホンでは聴き取れません）。曲が終わったら「聴き取りを終える」を押します。まわりを静かにして、音量は大きめにしてください。曲の頭から録り直すときは「最初からやり直す」を押します。マイクで聴き取るときは、音を出す必要があります。音を出せないときは、iPhone・iPad の「画面収録」で動画を録り、「閉じる」を押してから「動画を選ぶ」でその動画を選んでください（音量を下げても、イヤホンをつないでいても録れます）。パソコンの Chrome・Edge なら、音を出さずにそのまま取り込めます。'
+  tab:'「聴き取りを始める」を押すと、ブラウザが「このタブの共有」を確かめます。「タブの音声も共有する」をオンにしたまま許可してください。動画を最初から再生し、終わると自動で止まります（曲の長さだけ時間がかかります）。動画の前に広告が流れたときは、広告が終わってから「最初からやり直す」を押してください。途中で止めたり、プレーヤーの音量や再生の速さを変えたりしないでください（速く再生すると、コードも小節も正しく聴き取れません。音を出したくないときは、プレーヤーではなく、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします。どちらでも音は取り込めます）。',
+  other:'上の画面で再生できない動画のときに使います。先に YouTube を別のタブで開き（下のリンク）、「聴き取りを始める」を押して、共有の画面でそのタブを選び、「タブの音声も共有する」をオンにして共有します。そのタブで動画を最初から、標準の速さ（1 倍）で再生してください。音が 8 秒止まると自動で終わります（このタブに戻って「聴き取りを終える」を押しても構いません）。広告などが入ってしまったときは、このタブで「最初からやり直す」を押してから、動画を最初から再生し直します。音を出したくないときは、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします（動画の側の音量は下げないでください）。',
+  mic:'「聴き取りを始める」を押してマイクを許可し、動画を標準の速さ（1 倍）で再生してスピーカーから音を出してください（別の機器で再生しても構いません。イヤホンでは聴き取れません。速く再生すると、コードも小節も正しく聴き取れません）。曲が終わったら「聴き取りを終える」を押します。まわりを静かにして、音量は大きめにしてください。曲の頭から録り直すときは「最初からやり直す」を押します。マイクで聴き取るときは、音を出す必要があります。音を出せないときは、iPhone・iPad の「画面収録」で動画を録り、「閉じる」を押してから「動画を選ぶ」でその動画を選んでください（音量を下げても、イヤホンをつないでいても録れます）。パソコンの Chrome・Edge なら、音を出さずにそのまま取り込めます。'
 };
 function ytNote(){
   const el=q('ytnote'),m=q('ytm').value;el.textContent=YT_NOTE[m]||'このブラウザでは、音を取り込めません。';
@@ -706,7 +713,7 @@ async function ytStart(){
   }
   try{await rec.start(stream);}
   catch(e){console.error(e);stream.getTracks().forEach(t=>t.stop());rec.stop();ytButtons(false);yst('音を取り込めませんでした：'+(e&&e.message||e));return;}
-  Y.rec=rec;Y.mode=mode;Y.rms=0;Y.endAt=0;Y.hinted=false;
+  Y.rec=rec;Y.mode=mode;Y.rms=0;Y.endAt=0;Y.hinted=false;Y.rateAt=0;Y.holdUntil=0;
   // ブラウザの「共有を停止」を押したとき：そこまでの音で終える
   stream.getAudioTracks()[0].addEventListener('ended',()=>{if(Y.rec===rec&&!Y.endAt)Y.endAt=performance.now();});
   if(mode==='tab')ytPlay();
@@ -717,6 +724,13 @@ async function ytStart(){
     const now=performance.now(),info=Y.player?Y.player.info:{};
     q('ytlv').value=Math.min(1,Math.sqrt(Y.rms)*1.6);
     if(Y.endAt&&now>=Y.endAt){ytEnd(true);return;}
+    // ページの中のプレーヤーの速さが標準でないとき（歯車のメニューで変えたとき）：標準に戻し、そこまでの音は捨てて録り直す
+    if(mode!=='other'&&info.playerState===L.STATE.PLAYING&&typeof info.playbackRate==='number'&&Math.abs(info.playbackRate-1)>0.01&&now-(Y.rateAt||0)>2000){
+      Y.rateAt=now;rec.reset();Y.endAt=0;
+      if(mode==='tab')ytPlay();else{Y.player.setRate(1);Y.player.seek(0);}
+      Y.holdUntil=now+6000;yst('再生の速さを標準（1 倍）に戻して、最初から聴き取り直します（速く再生すると、コードも小節も正しく聴き取れません）');return;
+    }
+    if(Y.holdUntil&&now<Y.holdUntil)return; // 上の知らせを、しばらく出したままにする
     // タブの音：鳴り終わって 8 秒たったら終える（別のタブで再生しているときは、これが終わりの合図）
     if(mode!=='mic'&&rec.soundSeconds>=5&&rec.silentSeconds>=8){ytEnd(true);return;}
     const sound=rec.first>=0;
@@ -728,7 +742,8 @@ async function ytStart(){
   },250);
 }
 // プレーヤーを、音を出して最初から再生する（タブの音は、プレーヤーの音量を通ったあとの音なので、音量も上げておく）
-function ytPlay(){const p=Y.player;p.cmd('unMute');p.cmd('setVolume',[100]);p.seek(0);p.play();}
+// 速さは標準（1 倍）にそろえる：速く再生した音は、高さを保つために波形を刻んで間引いてあり、コードも小節も正しく聴き取れない
+function ytPlay(){const p=Y.player;p.cmd('unMute');p.cmd('setVolume',[100]);p.setRate(1);p.seek(0);p.play();}
 /** ここまでの音を捨てて、聴き取り直す（広告が流れたとき・再生し直したいとき）。共有やマイクの許可はそのまま使う */
 function ytRedo(){
   if(!Y.rec)return;
@@ -1046,6 +1061,23 @@ q('net').addEventListener('click',async()=>{
   }finally{btn.disabled=false;}
 });
 
+// 音源を最後まで読み取れていないときの知らせ
+function cutText(){
+  const c=A.cut();if(!c)return '';
+  const vid=isVideo(S.audio);
+  return 'この'+(vid?'動画':'音源')+'は、長さ '+FW.mmss(c.full)+' のうち、はじめの '+FW.mmss(c.got)+' までしか音を読み取れていません（このブラウザでは、最後まで読めない形式のようです）。'+(vid?VIDEO_TIP:'別の形式（m4a・mp3・wav）にして、選び直してください');
+}
+// 譜面のコードが、音源の拍より多いと、割り付けられない（音源が曲の一部だけ・欄に別の譜面が残っている・音を途中までしか読めていない）
+function checkFits(an,parsed){
+  const k=parsed.blocks.reduce((n,b)=>n+b.chords.length,0),m=an.beats.length;
+  if(k<=m)return;
+  const head='音源が短すぎて、譜面のコードを置けませんでした（音源は '+FW.mmss(an.duration)+'・拍 '+m+' 個、譜面のコードは '+k+' 個）。';
+  const cut=cutText();
+  if(cut)throw new UserError(head+cut);
+  throw new UserError(head+'曲の全体が入った音源を選んでください。'+(keyOf()
+    ?'音源のほうが正しければ、選んだ材料や「2. 譜面」の欄が、別の曲のものでないかを確かめてください'
+    :'音源だけから譜面を作るときは、「2. 譜面」の欄を空にしてから、もう一度「ChordWiki に変換」を押してください（欄に譜面が残っていると、その譜面を使います）'));
+}
 const capoLine=(capo,shift)=>capo?'{comment:Capo '+capo+'}':shift?'{comment:'+(shift<=7?'Capo '+shift:'半音'+(12-shift)+'下げ')+'}':'';
 async function run(){
   const btn=q('go'),pg=q('pg');
@@ -1115,13 +1147,13 @@ async function run(){
       let res;
       if(table&&table.hasTimes){
         // 歌詞のない、時刻入りのコード表：時刻を目安に割り付けて小節表にする
-        res=FW.align(an,table,opts);
+        checkFits(an,table);res=FW.align(an,table,opts);
         out=FW.toChordWiki(res,table,{perLine:per,headings:q('hd').value});
         const cl=capoLine(sheet.meta.capo,shift);
         if(cl){const ls=out.split('\n');let i=0;while(i<ls.length&&(/^\{(title|subtitle|key):/.test(ls[i])||/^\{comment:\s*(作詞|作曲|[（(]?(19|20)\d{2}\s*年)/.test(ls[i])))i++;ls.splice(i,0,...(i?[cl]:[cl,'']));out=ls.join('\n');}
         P.draw(res,per);
       }else{
-        res=FW.align(an,sheet,{...opts,gaps:sheet.gaps});
+        checkFits(an,sheet);res=FW.align(an,sheet,{...opts,gaps:sheet.gaps});
         out=FW.toChordWikiSheet(res,sheet,{perLine:per,bars:q('gd').value});
         P.drawSheet(res,FW.sheetBlocks(res,sheet).blocks,per);
       }
@@ -1133,6 +1165,7 @@ async function run(){
     if(up){out=SH.transpose(out,up);msg+=`・半音 +${up} で移調しました`;}
     if(lacking)msg+='。歌詞の入っていない PDF がありました（「2. 譜面」の下の説明を見てください）';
     if(heard)msg+='。'+heard+'は音源からの推定です（「2. 譜面」の欄で直せます）';
+    if(A.has()&&cutText())msg+='。注意：'+cutText();
     q('out').value=out;status(msg);
   }catch(err){console.error(err);status(errText(err));}
   finally{btn.disabled=false;pg.hidden=true;}
