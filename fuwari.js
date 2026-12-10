@@ -1173,12 +1173,12 @@
   FW.renderBar = renderBar;
 
   /**
-   * 出力用の 1 小節：コードだけを書く（休みの「-」は書かない）。拍数が不ぞろいのときだけ「/」で拍を示す。
-   * width を指定すると、小節の中に全角の空白を入れて幅を広げる（ChordWiki では、コードだけの小節はコード名の幅しかなく、
-   * 歌詞の行に比べて詰まって見えるため。半角の空白は表示で 1 つにまとめられるので、全角を使う）
-   *  - 'beat'：1 拍を全角 1 文字分にする（4 拍のコードなら、コードのあとに空白 3 つ。2 拍ずつなら 1 つずつ）
-   *  - 'half'：2 拍を全角 1 文字分にする（4 拍のコードなら空白 1 つ）
-   * 休みの拍も、同じ数え方で空白にする。拍数が不ぞろいの小節は「/」で拍を示すので、空白は入れない
+   * 出力用の 1 小節。width がないとき（none）は、コードだけを書く（休みは書かない）。拍数が不ぞろいのときだけ「/」で拍を示す。
+   * width を指定すると、コードの続く拍を「-」（ハイフン）で書いて、小節の幅を広げる（ChordWiki では、コードだけの小節は
+   * コード名の幅しかなく、歌詞の行に比べて詰まって見えるため。半角の空白は、いくつ並べても表示で 1 つにまとめられる）
+   *  - 'beat'：1 拍ごとに書く。4 拍のコードは「[C] - - -」、2 拍ずつは「[C] - [G] -」、3 拍と 1 拍は「[C] - - [G]」。
+   *            どの小節も、コードと「-」を合わせた数が拍の数になる（「/」は使わない）。休みの拍も「-」で書く
+   *  - 'half'：2 拍ごとに書く。4 拍のコードは「[C] -」、2 拍ずつは「[C] [G]」。拍数が不ぞろいの小節は、これまでどおり「/」で拍を示す
    * @param {{name:string, beats:number}[]} runs
    * @param {'none'|'half'|'beat'} [width]
    */
@@ -1186,15 +1186,15 @@
     const rs = runs.filter(r => r.name !== 'N');
     if (!rs.length) return 'N.C.';
     const even = rs.every(r => r.beats === rs[0].beats);
-    if (even && (width === 'beat' || width === 'half')) {
+    if (width === 'beat' || (width === 'half' && even)) {
       const slots = b => (width === 'half' ? Math.ceil(b / 2) : b);
-      let s = '';
+      const out = [];
       for (const r of runs) {
-        if (r.name === 'N') { s += '　'.repeat(slots(r.beats)); continue; }
-        if (s.endsWith(']')) s += ' ';
-        s += '[' + r.name + ']' + '　'.repeat(slots(r.beats) - 1);
+        const n = slots(r.beats);
+        if (r.name !== 'N') out.push('[' + r.name + ']');
+        for (let i = r.name === 'N' ? 0 : 1; i < n; i++) out.push('-');
       }
-      return s;
+      return out.join(' ');
     }
     if (rs.length === 1) return '[' + rs[0].name + ']';
     return rs.map(r => '[' + r.name + ']' + (even ? '' : ' /'.repeat(r.beats - 1))).join(' ');
@@ -1232,7 +1232,7 @@
    * @param {object} parsed FW.parseChordText の結果
    * @param {{perLine?:number, linesPerPara?:number, headings?:'none'|'bar'|'time', barWidth?:'none'|'half'|'beat'}} opts
    *   headings：段落（既定 2 行＝8 小節）ごとの見出し。none=なし（既定）、bar=小節番号、time=時刻と小節番号
-   *   barWidth：小節の幅（renderRuns の width。既定は none＝空白を入れない）
+   *   barWidth：小節の幅（renderRuns の width。既定は none＝「-」を入れない）
    */
   FW.toChordWiki = function (res, parsed, opts) {
     opts = opts || {};
@@ -1352,7 +1352,7 @@
    * @param {object} res FW.align の結果
    * @param {object} sheet FW.parseSheet の結果
    * @param {{perLine?:number, bars?:'none'|'inline', barWidth?:'none'|'half'|'beat'}} opts
-   *   barWidth：コードだけの小節の幅（renderRuns の width。既定は none＝空白を入れない）
+   *   barWidth：コードだけの小節の幅（renderRuns の width。既定は none＝「-」を入れない）
    */
   FW.toChordWikiSheet = function (res, sheet, opts) {
     opts = opts || {};
