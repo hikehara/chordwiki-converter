@@ -150,4 +150,4 @@ Web 版（HTML）とアプリを見分けられるよう、Web 版は、画面�
 - `vendor/`：同梱しているライブラリ。文字の読み取りに使う Tesseract.js と日本語・英語の学習データ、PDF の読み取りに使う PDF.js（ライセンスは `vendor/README.md`）
 - `manifest.json`／`sw.js`：PWA設定とオフライン用キャッシュ
 - `ios/`：iPhone・iPad 用のアプリ（Web 版を中に入れ、ミュージックの曲の取り込みと、歌詞の書き起こしを足したもの）
-- `icon-*.png`／`apple-touch-icon.png`：アイコン
+- `icon-*.png`／`apple-touch-icon.png`：Web 版のアイコン（ブラウザの窓に [C]、下に「HTML」のしるし）。アプリのアイコンは別で、紺の地に金色のピックと [C]（`ios/ChordWikiConverter/Assets.xcassets`）。ホーム画面に並べても見分けられるようにしてある
