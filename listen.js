@@ -130,10 +130,11 @@
   };
   /**
    * タブの音を取り込む（画面共有の仕組み）。thisTab：このページ自身（中の埋め込みプレーヤーの音）を取り込む
+   * silent：取り込んでいる間、そのタブの音をスピーカーから出さない（音は、スピーカーに出す前のところで取り込むので、出さなくても取れる）
    * @returns {Promise<MediaStream>}
    */
-  L.tabStream = function (thisTab) {
-    const o = { video: { frameRate: { ideal: 1, max: 5 } }, audio: Object.assign({ suppressLocalAudioPlayback: false }, RAW), systemAudio: 'include' };
+  L.tabStream = function (thisTab, silent) {
+    const o = { video: { frameRate: { ideal: 1, max: 5 } }, audio: Object.assign({ suppressLocalAudioPlayback: !!silent }, RAW), systemAudio: 'include' };
     if (thisTab) { o.preferCurrentTab = true; o.selfBrowserSurface = 'include'; }
     else o.selfBrowserSurface = 'exclude';
     return G.navigator.mediaDevices.getDisplayMedia(o);

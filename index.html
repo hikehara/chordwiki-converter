@@ -189,6 +189,7 @@ meter{width:120px;height:10px}
 <div class="ytbox" id="ytbox" hidden>
 <div class="ytwrap"><iframe id="ytf" title="YouTube の動画" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
 <div class="f"><label for="ytm">音の取り込み方</label><select id="ytm"></select></div>
+<label class="opt" id="ytqrow" hidden><input type="checkbox" id="ytq"> 音を出さずに聴き取る（聴き取っている間、動画の音をスピーカーから出さない）</label>
 <p class="diag" id="ytnote"></p>
 <div class="bar"><button type="button" id="ytgo">聴き取りを始める</button><button type="button" id="ytstop" hidden>聴き取りを終える</button><button type="button" class="ghost" id="ytredo" hidden>最初からやり直す</button><button type="button" class="x" id="ytx">閉じる</button><meter id="ytlv" min="0" max="1" value="0" hidden aria-label="入ってくる音の大きさ"></meter><span class="st" id="ytst" role="status"></span></div>
 </div>
@@ -625,16 +626,17 @@ const loadListen=()=>Y.L?Promise.resolve(Y.L):(Y.loading||(Y.loading=new Promise
   document.head.appendChild(s);
 })));
 const YT_NOTE={
-  tab:'「聴き取りを始める」を押すと、ブラウザが「このタブの共有」を確かめます。「タブの音声も共有する」をオンにしたまま許可してください。動画を最初から再生し、終わると自動で止まります（曲の長さだけ時間がかかります）。動画の前に広告が流れたときは、広告が終わってから「最初からやり直す」を押してください。途中で止めたり、プレーヤーの音量を変えたりしないでください。',
-  other:'上の画面で再生できない動画のときに使います。先に YouTube を別のタブで開き（下のリンク）、「聴き取りを始める」を押して、共有の画面でそのタブを選び、「タブの音声も共有する」をオンにして共有します。そのタブで動画を最初から再生してください。音が 8 秒止まると自動で終わります（このタブに戻って「聴き取りを終える」を押しても構いません）。広告などが入ってしまったときは、このタブで「最初からやり直す」を押してから、動画を最初から再生し直します。',
-  mic:'「聴き取りを始める」を押してマイクを許可し、動画を再生してスピーカーから音を出してください（別の機器で再生しても構いません。イヤホンでは聴き取れません）。曲が終わったら「聴き取りを終える」を押します。まわりを静かにして、音量は大きめにしてください。曲の頭から録り直すときは「最初からやり直す」を押します。'
+  tab:'「聴き取りを始める」を押すと、ブラウザが「このタブの共有」を確かめます。「タブの音声も共有する」をオンにしたまま許可してください。動画を最初から再生し、終わると自動で止まります（曲の長さだけ時間がかかります）。動画の前に広告が流れたときは、広告が終わってから「最初からやり直す」を押してください。途中で止めたり、プレーヤーの音量を変えたりしないでください（音を出したくないときは、プレーヤーではなく、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします。どちらでも音は取り込めます）。',
+  other:'上の画面で再生できない動画のときに使います。先に YouTube を別のタブで開き（下のリンク）、「聴き取りを始める」を押して、共有の画面でそのタブを選び、「タブの音声も共有する」をオンにして共有します。そのタブで動画を最初から再生してください。音が 8 秒止まると自動で終わります（このタブに戻って「聴き取りを終える」を押しても構いません）。広告などが入ってしまったときは、このタブで「最初からやり直す」を押してから、動画を最初から再生し直します。音を出したくないときは、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします（動画の側の音量は下げないでください）。',
+  mic:'「聴き取りを始める」を押してマイクを許可し、動画を再生してスピーカーから音を出してください（別の機器で再生しても構いません。イヤホンでは聴き取れません）。曲が終わったら「聴き取りを終える」を押します。まわりを静かにして、音量は大きめにしてください。曲の頭から録り直すときは「最初からやり直す」を押します。マイクで聴き取るときは、音を出す必要があります（iPhone・iPad では、音を出さずに取り込むことはできません。音を出せないときは、パソコンの Chrome・Edge をお使いください）。'
 };
 function ytNote(){
   const el=q('ytnote'),m=q('ytm').value;el.textContent=YT_NOTE[m]||'このブラウザでは、音を取り込めません。';
+  q('ytqrow').hidden=!(m==='tab'||m==='other'); // 音を出さずに取り込めるのは、タブの音のときだけ
   if(Y.id){const a=document.createElement('a');a.href='https://www.youtube.com/watch?v='+Y.id;a.target='_blank';a.rel='noopener noreferrer';a.textContent='YouTube で開く（別のタブ）';el.append(' ',a);}
 }
 function ytButtons(listening){
-  q('ytgo').hidden=listening;q('ytstop').hidden=!listening;q('ytredo').hidden=!listening;q('ytlv').hidden=!listening;q('ytm').disabled=listening;
+  q('ytgo').hidden=listening;q('ytstop').hidden=!listening;q('ytredo').hidden=!listening;q('ytlv').hidden=!listening;q('ytm').disabled=listening;q('ytq').disabled=listening;
   q('ytgo').disabled=!q('ytm').options.length;q('fyt').disabled=listening;
 }
 async function ytOpen(){
@@ -671,7 +673,7 @@ async function ytStart(){
   try{rec.prepare();}catch(e){yst(e.message||String(e));return;}
   q('ytgo').disabled=true;yst(mode==='mic'?'マイクの許可を待っています…':'共有の許可を待っています…');
   let stream;const asked=performance.now();
-  try{stream=mode==='mic'?await L.micStream():await L.tabStream(mode==='tab');}
+  try{stream=mode==='mic'?await L.micStream():await L.tabStream(mode==='tab',q('ytq').checked);}
   catch(e){
     const denied=e&&(e.name==='NotAllowedError'||e.name==='AbortError');
     if(!denied)console.error(e);
@@ -751,6 +753,9 @@ if(!NATIVE){
   q('fyt').addEventListener('click',ytOpen);
   q('yturl').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ytOpen();}});
   q('ytm').addEventListener('change',ytNote);
+  // 「音を出さずに聴き取る」は、次に開いたときも同じにする
+  try{q('ytq').checked=localStorage.getItem('cw-ytq')==='1';}catch(e){}
+  q('ytq').addEventListener('change',()=>{try{localStorage.setItem('cw-ytq',q('ytq').checked?'1':'0');}catch(e){}});
   q('ytgo').addEventListener('click',ytStart);
   q('ytstop').addEventListener('click',()=>ytEnd(true));
   q('ytredo').addEventListener('click',ytRedo);
