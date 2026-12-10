@@ -94,6 +94,7 @@ extension WebViewController {
         var pcm = Data()
         var rate = 22050
         var finished = false
+        var synthDone = false
         let finish: ([String: Any]) -> Void = { result in
             DispatchQueue.main.async {
                 guard !finished else { return }
@@ -115,7 +116,9 @@ extension WebViewController {
                 samples.withUnsafeBufferPointer { pcm.append(Data(buffer: $0)) }
                 return
             }
-            // 合成が終わった
+            // 合成が終わった（終わりの知らせが 2 回届くことがあるので、1 回だけ進める）
+            guard !synthDone else { return }
+            synthDone = true
             guard !pcm.isEmpty, (try? MusicImporter.wavFile(pcm: pcm, sampleRate: rate, channels: 1).write(to: url)) != nil else {
                 finish(["stt": ["error": "no speech synthesized"]]); return
             }
