@@ -1172,24 +1172,45 @@
   }
   FW.renderBar = renderBar;
 
-  /** 出力用の 1 小節：コードだけを書く（休みの「-」は書かない）。拍数が不ぞろいのときだけ「/」で拍を示す */
-  function renderRuns(runs) {
+  /**
+   * 出力用の 1 小節：コードだけを書く（休みの「-」は書かない）。拍数が不ぞろいのときだけ「/」で拍を示す。
+   * width を指定すると、小節の中に全角の空白を入れて幅を広げる（ChordWiki では、コードだけの小節はコード名の幅しかなく、
+   * 歌詞の行に比べて詰まって見えるため。半角の空白は表示で 1 つにまとめられるので、全角を使う）
+   *  - 'beat'：1 拍を全角 1 文字分にする（4 拍のコードなら、コードのあとに空白 3 つ。2 拍ずつなら 1 つずつ）
+   *  - 'half'：2 拍を全角 1 文字分にする（4 拍のコードなら空白 1 つ）
+   * 休みの拍も、同じ数え方で空白にする。拍数が不ぞろいの小節は「/」で拍を示すので、空白は入れない
+   * @param {{name:string, beats:number}[]} runs
+   * @param {'none'|'half'|'beat'} [width]
+   */
+  function renderRuns(runs, width) {
     const rs = runs.filter(r => r.name !== 'N');
     if (!rs.length) return 'N.C.';
-    if (rs.length === 1) return '[' + rs[0].name + ']';
     const even = rs.every(r => r.beats === rs[0].beats);
+    if (even && (width === 'beat' || width === 'half')) {
+      const slots = b => (width === 'half' ? Math.ceil(b / 2) : b);
+      let s = '';
+      for (const r of runs) {
+        if (r.name === 'N') { s += '　'.repeat(slots(r.beats)); continue; }
+        if (s.endsWith(']')) s += ' ';
+        s += '[' + r.name + ']' + '　'.repeat(slots(r.beats) - 1);
+      }
+      return s;
+    }
+    if (rs.length === 1) return '[' + rs[0].name + ']';
     return rs.map(r => '[' + r.name + ']' + (even ? '' : ' /'.repeat(r.beats - 1))).join(' ');
   }
-  FW.renderBarClean = bar => renderRuns(bar.runs);
+  FW.renderBarClean = (bar, width) => renderRuns(bar.runs, width);
 
   /**
    * 行の組み方：1 行 per 小節。同じ進行（per 小節ぶん）が曲中で繰り返される位置では行を改め、
    * 繰り返しの頭がいつも行の頭にそろうようにする。
+   * @param {'none'|'half'|'beat'} [width] 小節の幅（clean のときだけ。行の組み方は、幅を入れる前の書き方で決める）
    * @returns {{start:number, idx:number[], cells:string[]}[]}
    */
-  FW.layout = function (res, per, clean) {
+  FW.layout = function (res, per, clean, width) {
     per = per || 4;
     const cells = res.bars.map(b => (clean ? renderRuns(b.runs) : renderBar(b, res.bpb))), n = cells.length;
+    const shown = clean && width ? res.bars.map(b => renderRuns(b.runs, width)) : cells;
     const keyAt = i => (i + per <= n ? cells.slice(i, i + per).join('|') : null);
     const count = new Map();
     for (let i = 0; i < n; i++) { const k = keyAt(i); if (k) count.set(k, (count.get(k) || 0) + 1); }
@@ -1199,7 +1220,7 @@
     for (let i = 0; i < n; i++) {
       const brk = !cur || cur.cells.length === per || (rep(i) && !rep(cur.start) && cur.cells.length > 0);
       if (brk) { cur = { start: i, idx: [], cells: [] }; lines.push(cur); }
-      cur.idx.push(i); cur.cells.push(cells[i]);
+      cur.idx.push(i); cur.cells.push(shown[i]);
     }
     return lines;
   };
@@ -1209,8 +1230,9 @@
    * 譜面として必要なものだけを書く（BPM・要確認の一覧などの診断は書かない。アプリの画面で示す）
    * @param {object} res FW.align の結果
    * @param {object} parsed FW.parseChordText の結果
-   * @param {{perLine?:number, linesPerPara?:number, headings?:'none'|'bar'|'time'}} opts
+   * @param {{perLine?:number, linesPerPara?:number, headings?:'none'|'bar'|'time', barWidth?:'none'|'half'|'beat'}} opts
    *   headings：段落（既定 2 行＝8 小節）ごとの見出し。none=なし（既定）、bar=小節番号、time=時刻と小節番号
+   *   barWidth：小節の幅（renderRuns の width。既定は none＝空白を入れない）
    */
   FW.toChordWiki = function (res, parsed, opts) {
     opts = opts || {};
@@ -1221,7 +1243,7 @@
     if (parsed.credit) out.push('{comment:' + parsed.credit + '}');
     if (parsed.key) out.push('{key:' + parsed.key + '}');
     const linesPerPara = opts.linesPerPara || 2;
-    FW.layout(res, per, true).forEach((ln, li) => {
+    FW.layout(res, per, true, opts.barWidth).forEach((ln, li) => {
       if (li % linesPerPara === 0) {
         out.push('');
         if (headings === 'time') out.push('{comment:' + mmss(res.bars[ln.start].start) + '（' + (ln.start + 1) + '小節目）}');
@@ -1329,11 +1351,12 @@
    *  - 譜面にない演奏（イントロ・間奏・アウトロ）：短い見出しと小節で差し込む
    * @param {object} res FW.align の結果
    * @param {object} sheet FW.parseSheet の結果
-   * @param {{perLine?:number, bars?:'none'|'inline'}} opts
+   * @param {{perLine?:number, bars?:'none'|'inline', barWidth?:'none'|'half'|'beat'}} opts
+   *   barWidth：コードだけの小節の幅（renderRuns の width。既定は none＝空白を入れない）
    */
   FW.toChordWikiSheet = function (res, sheet, opts) {
     opts = opts || {};
-    const per = opts.perLine || 4, bpb = res.bpb, inline = opts.bars === 'inline';
+    const per = opts.perLine || 4, bpb = res.bpb, inline = opts.bars === 'inline', width = opts.barWidth;
     const out = [], m = sheet.meta;
     if (m.title) out.push('{title:' + m.title + '}');
     if (m.subtitle) out.push('{subtitle:' + m.subtitle + '}');
@@ -1355,7 +1378,7 @@
           const last = runs[runs.length - 1];
           if (last && last.key === r.key) last.beats++; else runs.push({ name: r.name, beats: 1, key: r.key });
         }
-        if (runs.length) cells.push(renderRuns(runs));
+        if (runs.length) cells.push(renderRuns(runs, width));
       });
       return cells;
     };
