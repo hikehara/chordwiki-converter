@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ChordWiki 変換ツール（Web 版・HTML）</title>
-<meta name="description" content="テキスト・PDF・スクショ・音源から、ChordWiki の書式（[C]歌詞）の譜面を作るツール">
+<meta name="description" content="テキスト・PDF・スクショ・音源・YouTube の動画から、ChordWiki の書式（[C]歌詞）の譜面を作るツール">
 <meta name="theme-color" content="#f1f4fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -64,8 +64,8 @@ h1 .wm{font:800 27px/1 var(--latin);letter-spacing:-.01em;margin-right:.15em}
 .netf{align-content:end}
 .netf button{width:100%;padding-inline:8px;white-space:nowrap;font-size:13px}
 label,.lab{font-size:12px;color:var(--muted);letter-spacing:.04em}
-input[type=text],textarea,select{width:100%;font:inherit;color:var(--fg);background:var(--field);border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;transition:border-color .15s,box-shadow .15s}
-input[type=text]:focus,textarea:focus,select:focus{outline:0;border-color:var(--k,var(--accent));box-shadow:0 0 0 3px var(--soft)}
+input[type=text],input[type=url],textarea,select{width:100%;font:inherit;color:var(--fg);background:var(--field);border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;transition:border-color .15s,box-shadow .15s}
+input[type=text]:focus,input[type=url]:focus,textarea:focus,select:focus{outline:0;border-color:var(--k,var(--accent));box-shadow:0 0 0 3px var(--soft)}
 textarea{font:13px/1.6 var(--mono);height:280px;white-space:pre;overflow:auto;resize:vertical;border-left:4px solid var(--k,var(--accent))}
 button:focus-visible{outline:2px solid var(--k,var(--accent));outline-offset:2px}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--k,var(--accent))}
@@ -160,12 +160,22 @@ audio{width:100%;display:block}
 .hero,section,main>ul{animation:rise .55s cubic-bezier(.2,.7,.2,1) backwards}
 .s1{animation-delay:.06s}.s2{animation-delay:.12s}.s3{animation-delay:.18s}.s4{animation-delay:.24s}main>ul{animation-delay:.3s}
 }
+/* YouTube の動画を再生して聴き取る：URL の欄と「動画を開いて聴き取る」（紫）、開いたあとのプレーヤーと操作 */
+.b-yt{--bk:var(--c4);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2.2 5.6 7 4.4-7 4.4z'/%3E%3C/svg%3E")}
+.pk.yt{grid-template-columns:minmax(0,1fr) auto}
+@media(max-width:560px){.pk.yt{grid-template-columns:minmax(0,1fr)}.pk.yt .filebtn{grid-area:auto}}
+input[type=url]{min-height:46px}
+.ytbox{display:grid;gap:10px;border:1.5px solid var(--line);border-radius:12px;padding:12px;background:var(--field)}
+.ytwrap{position:relative;width:100%;max-width:480px;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+.ytwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.ytbox .diag a{color:var(--accent)}
+meter{width:120px;height:10px}
 </style>
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 19（2026-12-10）</span></p>
-<p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 20（2026-12-10）</span></p>
+<p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。<span id="ytlead" hidden>YouTube の動画は、再生した音を聴き取って音源にします。</span>選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
 <h2 id="h1s"><span class="n">1</span>材料を選ぶ<small>あるものだけで構いません</small></h2>
@@ -175,6 +185,13 @@ audio{width:100%;display:block}
 <div class="thumbs" id="thumbs"></div>
 <div class="pk" id="fmusrow" hidden><button type="button" class="filebtn b-mus" id="fmus">ミュージックから選ぶ</button><span class="fn" id="fmusn">iTunes Store で購入した曲（この端末にダウンロード済みのもの）</span></div>
 <div class="pk"><label class="filebtn b-aud">音源を選ぶ<input type="file" id="faud" accept="audio/*,.m4a,.mp3,.wav,.aac,.aif,.aiff"></label><span class="fn" id="faudn">未選択（m4a・mp3・wav。加えると譜割りを整えます。音源だけなら、コードを聴き取ります）</span><button type="button" class="x" id="faudx" hidden aria-label="音源を外す">外す</button></div>
+<div class="pk yt" id="fytrow" hidden><input type="url" id="yturl" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="YouTube の URL を貼り付け（例：https://youtu.be/…）" aria-label="YouTube の URL"><button type="button" class="filebtn b-yt" id="fyt">動画を開いて聴き取る</button></div>
+<div class="ytbox" id="ytbox" hidden>
+<div class="ytwrap"><iframe id="ytf" title="YouTube の動画" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+<div class="f"><label for="ytm">音の取り込み方</label><select id="ytm"></select></div>
+<p class="diag" id="ytnote"></p>
+<div class="bar"><button type="button" id="ytgo">聴き取りを始める</button><button type="button" id="ytstop" hidden>聴き取りを終える</button><button type="button" class="ghost" id="ytredo" hidden>最初からやり直す</button><button type="button" class="x" id="ytx">閉じる</button><meter id="ytlv" min="0" max="1" value="0" hidden aria-label="入ってくる音の大きさ"></meter><span class="st" id="ytst" role="status"></span></div>
+</div>
 </div>
 </section>
 
@@ -230,7 +247,7 @@ audio{width:100%;display:block}
 
 <ul>
 <li>材料は、あるものだけで構いません。テキスト・PDF・スクショのどれか 1 つ（または貼り付け）で譜面になり、音源を加えると小節の区切りを整えます。</li>
-<li>音源だけを選んだとき（「2. 譜面」の欄が空のとき）は、音源からコードを聴き取り、時刻入りのコード表にします。<span id="sttnote" hidden>このアプリでは歌詞も書き起こし、歌詞の中にコードを置いた譜面にします（iOS 26 以降。書き起こしもこの端末の中だけで行います。初回だけ、書き起こしの部品を取り込むために通信します）。</span>コードも歌詞も音からの推定です。聞き違いは「2. 譜面」の欄で直して、もう一度「ChordWiki に変換」を押してください。聴き取りは、ステレオの音源のほうがよく当たります。</li>
+<li>音源だけを選んだとき（「2. 譜面」の欄が空のとき）は、音源からコードを聴き取り、時刻入りのコード表にします。<span id="sttweb" hidden>歌詞も書き起こして、歌詞の中にコードを置いた譜面にできます（「3. 設定」の「音源を使うときの設定」で言語を選びます）。書き起こしもこの端末の中だけで行いますが、初回だけ、書き起こしの部品（約 250MB）を取り込むために通信します。1 曲あたり数分かかります。</span><span id="sttnote" hidden>このアプリでは歌詞も書き起こし、歌詞の中にコードを置いた譜面にします（iOS 26 以降。書き起こしもこの端末の中だけで行います。初回だけ、書き起こしの部品を取り込むために通信します）。</span>コードも歌詞も音からの推定です。聞き違いは「2. 譜面」の欄で直して、もう一度「ChordWiki に変換」を押してください。聴き取りは、ステレオの音源のほうがよく当たります。</li>
 <li>歌詞を正確にしたいときは、音源に、歌詞の入った材料を加えてください。コードと歌詞の入った材料（U-FRET などのスクショ）を加えると、コードも歌詞もその材料のものを使い、音源は小節の区切りに使います。<span id="lyrnote" hidden>歌詞だけの材料（歌詞サイトのスクショ・歌詞のテキスト・貼り付け）を加えると、歌詞の文字は材料のまま使い、音源から聴き取ったコードを、歌っている位置に置きます。</span></li>
 <li>複数の材料を選ぶと、テキスト・PDF → スクショの順につなぎます。同じ曲の内容が重なっているときは 1 回分にまとめ、コードが多く書かれているほうの行を使います。</li>
 <li>読み違いや位置のずれは「2. 譜面」の欄で直して、もう一度「ChordWiki に変換」を押してください（材料を選び直さないかぎり、読み取りはやり直しません）。</li>
@@ -243,6 +260,7 @@ audio{width:100%;display:block}
 <li>カポ付きの形で書かれた譜面は、実際の音とのずれ（半音いくつ）を自動で見つけて {comment:Capo n} を添えます。「原曲キーで出力する」を選ぶと、その数だけ半音上げた名前（フラット表記）で書きます。</li>
 <li>出力は ChordWiki に貼れる譜面だけです。時刻・小節番号・テンポ・「要確認」の一覧は出力には書かず、この画面の確認欄に表示します。「要確認」の小節に添えた候補（例：F→Am7？）は音から見た推定なので、耳で確かめて直してください。</li>
 <li>小節の数が倍や半分に見えるときは、テンポ欄に数字を入れてやり直してください。</li>
+<li id="ytnote2" hidden>YouTube の動画は、保存（ダウンロード）はせず、再生している音をその場で聴き取ります。そのため、曲の長さと同じだけ時間がかかります。聴き取った音は、この画面を閉じると消えます。パソコンの Chrome・Edge では、タブの音をそのまま取り込みます（音は劣化しません）。iPhone・iPad・Safari などでは、スピーカーから出した音をマイクで聴き取ります（コードの聴き取りは粗くなります）。歌詞とコードのテキストや PDF も一緒に選ぶと、その譜面を、聴き取った音に合わせて小節に割ります。</li>
 <li id="musnote" hidden>「ミュージックから選ぶ」で選べるのは、iTunes Store で購入した曲や CD から取り込んだ曲のうち、この端末にダウンロード済みのものです。Apple Music（定額）の曲は保護されているため使えません。</li>
 </ul>
 </main>
@@ -596,6 +614,151 @@ if(NATIVE){
     }catch(e){console.error(e);status('取り込んだ曲を読み込めませんでした：'+(e&&e.message||e));}
   };
 }
+// ---- YouTube の動画を再生して、その音を聴き取る（部品は listen.js）。ブラウザで開いているときだけ出す
+// 動画は保存しない。再生している音をその場で録って、選んだ音源として扱う（この画面を閉じれば消える）
+const Y={L:null,loading:null,player:null,rec:null,mode:'',timer:0,rms:0,id:null,endAt:0,hinted:false};
+const yst=m=>{q('ytst').textContent=m;};
+const loadListen=()=>Y.L?Promise.resolve(Y.L):(Y.loading||(Y.loading=new Promise((ok,ng)=>{
+  const s=document.createElement('script');s.src='listen.js';
+  s.onload=()=>{Y.L=window.Listen;ok(Y.L);};
+  s.onerror=()=>{Y.loading=null;s.remove();ng(new UserError('聴き取りの部品を読み込めませんでした（ネットワークにつないで、もう一度お試しください）'));};
+  document.head.appendChild(s);
+})));
+const YT_NOTE={
+  tab:'「聴き取りを始める」を押すと、ブラウザが「このタブの共有」を確かめます。「タブの音声も共有する」をオンにしたまま許可してください。動画を最初から再生し、終わると自動で止まります（曲の長さだけ時間がかかります）。動画の前に広告が流れたときは、広告が終わってから「最初からやり直す」を押してください。途中で止めたり、プレーヤーの音量を変えたりしないでください。',
+  other:'上の画面で再生できない動画のときに使います。先に YouTube を別のタブで開き（下のリンク）、「聴き取りを始める」を押して、共有の画面でそのタブを選び、「タブの音声も共有する」をオンにして共有します。そのタブで動画を最初から再生してください。音が 8 秒止まると自動で終わります（このタブに戻って「聴き取りを終える」を押しても構いません）。広告などが入ってしまったときは、このタブで「最初からやり直す」を押してから、動画を最初から再生し直します。',
+  mic:'「聴き取りを始める」を押してマイクを許可し、動画を再生してスピーカーから音を出してください（別の機器で再生しても構いません。イヤホンでは聴き取れません）。曲が終わったら「聴き取りを終える」を押します。まわりを静かにして、音量は大きめにしてください。曲の頭から録り直すときは「最初からやり直す」を押します。'
+};
+function ytNote(){
+  const el=q('ytnote'),m=q('ytm').value;el.textContent=YT_NOTE[m]||'このブラウザでは、音を取り込めません。';
+  if(Y.id){const a=document.createElement('a');a.href='https://www.youtube.com/watch?v='+Y.id;a.target='_blank';a.rel='noopener noreferrer';a.textContent='YouTube で開く（別のタブ）';el.append(' ',a);}
+}
+function ytButtons(listening){
+  q('ytgo').hidden=listening;q('ytstop').hidden=!listening;q('ytredo').hidden=!listening;q('ytlv').hidden=!listening;q('ytm').disabled=listening;
+  q('ytgo').disabled=!q('ytm').options.length;q('fyt').disabled=listening;
+}
+async function ytOpen(){
+  if(Y.rec)return;
+  let L;
+  try{L=await loadListen();}catch(e){status(errText(e));return;}
+  const id=L.videoId(q('yturl').value);
+  if(!id){status('YouTube の URL を読み取れませんでした（https://www.youtube.com/watch?v=… や https://youtu.be/… の形で貼り付けてください）');q('yturl').focus();return;}
+  Y.id=id;status('');
+  if(!Y.player)Y.player=new L.Player(q('ytf'),{
+    error:code=>{
+      // 100：動画がない／101・150：埋め込みでの再生が許可されていない
+      const sel=q('ytm');
+      if(Y.rec&&Y.mode==='tab'){ytEnd(false);}
+      if([...sel.options].some(o=>o.value==='other')){sel.value='other';ytNote();yst(code===100?'この動画は見つかりませんでした（URL を確かめてください）':'この動画は、このページの中では再生できません（投稿者の設定）。別のタブで再生して聴き取る方法に切り替えました');}
+      else yst(code===100?'この動画は見つかりませんでした（URL を確かめてください）':'この動画は、このページの中では再生できません（投稿者の設定）。下のリンクから YouTube で開いて再生してください');
+    },
+    state:st=>{if(Y.rec&&Y.mode==='tab'&&st===L.STATE.ENDED&&!Y.endAt)Y.endAt=performance.now()+700;} // 最後の音が届くのを少し待って終える
+  });
+  Y.player.load(id);
+  const sup=L.support(),sel=q('ytm');sel.textContent='';
+  const add=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o);};
+  if(sup.audio&&sup.tab){add('tab','このページで再生して、タブの音を取り込む（パソコンの Chrome・Edge）');add('other','別のタブで再生して、その音を取り込む（パソコンの Chrome・Edge）');}
+  if(sup.audio&&sup.mic)add('mic','マイクで聴き取る（スピーカーから出した音）');
+  ytNote();ytButtons(false);yst(sel.options.length?'':'このブラウザでは、音を取り込めません');
+  q('ytbox').hidden=false;
+  try{q('ytbox').scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}
+}
+async function ytStart(){
+  const L=Y.L,mode=q('ytm').value;
+  if(!L||Y.rec||!mode)return;
+  // マイクは、無音の区間がない（まわりの音が入る）ので、前後は外さず、終わりも手で決める
+  const rec=new L.Recorder({threshold:mode==='mic'?3e-5:5e-4,maxSec:900,onLevel:rms=>{Y.rms=rms;},onLimit:()=>{if(!Y.endAt)Y.endAt=performance.now();}});
+  try{rec.prepare();}catch(e){yst(e.message||String(e));return;}
+  q('ytgo').disabled=true;yst(mode==='mic'?'マイクの許可を待っています…':'共有の許可を待っています…');
+  let stream;
+  try{stream=mode==='mic'?await L.micStream():await L.tabStream(mode==='tab');}
+  catch(e){
+    const denied=e&&(e.name==='NotAllowedError'||e.name==='AbortError');
+    if(!denied)console.error(e);
+    rec.stop();ytButtons(false);
+    yst(denied?'許可されなかったため、聴き取りを始めませんでした':'音を取り込めませんでした：'+(e&&e.message||e));return;
+  }
+  if(!stream.getAudioTracks().length){
+    stream.getTracks().forEach(t=>t.stop());rec.stop();ytButtons(false);
+    yst('音声が共有されませんでした。共有の画面で「タブの音声も共有する」をオンにして、もう一度お試しください（Safari・Firefox では、タブの音を取り込めません。「マイクで聴き取る」を選んでください）');return;
+  }
+  try{await rec.start(stream);}
+  catch(e){console.error(e);stream.getTracks().forEach(t=>t.stop());rec.stop();ytButtons(false);yst('音を取り込めませんでした：'+(e&&e.message||e));return;}
+  Y.rec=rec;Y.mode=mode;Y.rms=0;Y.endAt=0;Y.hinted=false;
+  // ブラウザの「共有を停止」を押したとき：そこまでの音で終える
+  stream.getAudioTracks()[0].addEventListener('ended',()=>{if(Y.rec===rec&&!Y.endAt)Y.endAt=performance.now();});
+  if(mode==='tab')ytPlay();
+  ytButtons(true);
+  const t0=performance.now();
+  Y.timer=setInterval(()=>{
+    if(Y.rec!==rec)return;
+    const now=performance.now(),info=Y.player?Y.player.info:{};
+    q('ytlv').value=Math.min(1,Math.sqrt(Y.rms)*1.6);
+    if(Y.endAt&&now>=Y.endAt){ytEnd(true);return;}
+    // タブの音：鳴り終わって 8 秒たったら終える（別のタブで再生しているときは、これが終わりの合図）
+    if(mode!=='mic'&&rec.soundSeconds>=5&&rec.silentSeconds>=8){ytEnd(true);return;}
+    const sound=rec.first>=0;
+    let m=sound||mode==='mic'?'聴き取っています… '+FW.mmss(mode==='mic'?rec.seconds:rec.soundSeconds+rec.silentSeconds):'音が鳴るのを待っています…';
+    if(mode==='tab'&&sound&&info.duration>0)m+=' / '+FW.mmss(info.duration);
+    if(mode==='tab'&&!sound&&now-t0>6000)m='音が鳴るのを待っています…（動画が始まらないときは、プレーヤーの再生ボタンを押してください。音量がゼロでは聴き取れません）';
+    if(mode==='other'&&!sound)m='音が鳴るのを待っています…（共有したタブで、動画を最初から再生してください）';
+    yst(m);
+  },250);
+}
+// プレーヤーを、音を出して最初から再生する（タブの音は、プレーヤーの音量を通ったあとの音なので、音量も上げておく）
+function ytPlay(){const p=Y.player;p.cmd('unMute');p.cmd('setVolume',[100]);p.seek(0);p.play();}
+/** ここまでの音を捨てて、聴き取り直す（広告が流れたとき・再生し直したいとき）。共有やマイクの許可はそのまま使う */
+function ytRedo(){
+  if(!Y.rec)return;
+  Y.rec.reset();Y.endAt=0;
+  if(Y.mode==='tab')ytPlay();
+  yst('最初から聴き取り直します…');
+}
+/** 聴き取りを終える。keep：録った音を音源として使う（false なら捨てる） */
+function ytEnd(keep){
+  const rec=Y.rec,L=Y.L;
+  if(!rec)return;
+  Y.rec=null;clearInterval(Y.timer);rec.stop();
+  if(Y.player&&Y.mode==='tab')Y.player.pause();
+  ytButtons(false);
+  if(!keep){yst('');return;}
+  const info=Y.player?Y.player.info:{},song=info.title?L.songOf(info.title,info.author):null;
+  const sounded=Y.mode==='mic'?rec.seconds:rec.soundSeconds;
+  const base=((song&&song.title)||'YouTube').replace(/[\\/:*?"<>|]/g,'_').slice(0,60);
+  const r=sounded>=5?rec.toFile(base+'（聴き取り）.wav',Y.mode!=='mic'):null;
+  if(!r){
+    rec.chunks=[];
+    yst(Y.mode==='mic'?'聴き取った音が短すぎます（5 秒以上、音を鳴らしてください）':'音が聴き取れませんでした。動画の音量がゼロになっていないか、共有のときに「タブの音声も共有する」がオンになっているかを確かめて、もう一度お試しください');
+    return;
+  }
+  q('faud').value='';setAudio(r.file,song);ytClose();
+  status('動画の音を聴き取りました（'+FW.mmss(r.seconds)+'・'+(r.stereo?'ステレオ':'モノラル')+'）。「ChordWiki に変換」を押してください');
+}
+function ytClose(){
+  if(Y.rec)ytEnd(false);
+  if(Y.player)Y.player.unload();
+  Y.id=null;q('ytbox').hidden=true;yst('');
+}
+if(!NATIVE){
+  q('fytrow').hidden=false;q('ytlead').hidden=false;q('ytnote2').hidden=false;
+  loadListen().catch(()=>{}); // 先に読み込んでおく（ボタンを押してから待たせない）
+  q('fyt').addEventListener('click',ytOpen);
+  q('yturl').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ytOpen();}});
+  q('ytm').addEventListener('change',ytNote);
+  q('ytgo').addEventListener('click',ytStart);
+  q('ytstop').addEventListener('click',()=>ytEnd(true));
+  q('ytredo').addEventListener('click',ytRedo);
+  q('ytx').addEventListener('click',ytClose);
+}
+// 歌詞の書き起こしが使えるか：アプリ版は端末の機能、ブラウザ版は別スレッド＋WebAssembly
+const IOS_WEB=!NATIVE&&(/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1));
+const STT_OK=!!NATIVE||(typeof Worker!=='undefined'&&typeof WebAssembly!=='undefined'&&'caches' in window);
+if(!NATIVE&&STT_OK){
+  q('lgrow').hidden=false;q('sttweb').hidden=false;q('lyrnote').hidden=false;
+  // iPhone・iPad の Safari では、はじめは「しない」（部品が大きく、機種によっては途中で止まるおそれがあるため。設定で選べば試せる）
+  if(IOS_WEB)q('lg').value='off';
+  HINT.faud=q('faudn').textContent='未選択（m4a・mp3・wav。加えると譜割りを整えます。音源だけなら、コード'+(IOS_WEB?'':'と歌詞')+'を聴き取ります）';
+}
 // 「外す」：入力欄も空に戻す（同じファイルを選び直せるように）
 const drop=(id,fn)=>{q(id).value='';fn();};
 q('fdocx').addEventListener('click',()=>drop('fdoc',()=>setDocs([])));
@@ -679,21 +842,51 @@ function transcribe(x,sr,locale,note){
     }catch(e){STT.delete(id);clearTimeout(w.timer);ng(e);}
   });
 }
+/** ブラウザ版の歌詞の書き起こし：別スレッド（stt-worker.js）に波形を渡し、文字（単語）ごとの時刻つきで受け取る */
+function transcribeWeb(x,sr,locale,onProg){
+  return new Promise((ok,ng)=>{
+    let w;
+    try{w=new Worker('stt-worker.js',{type:'module'});}catch(e){ng(new UserError('このブラウザは歌詞の書き起こしに対応していません'));return;}
+    const end=()=>{try{w.terminate();}catch(e){}};
+    w.onmessage=e=>{
+      const d=e.data||{};
+      if(d.type==='progress')onProg(d.stage,d.p);
+      else if(d.type==='done'){end();ok((d.tokens||[]).map(k=>({t:k[0],s:k[1],e:k[2]})));}
+      else if(d.type==='error'){end();console.error(d.stage,d.message);ng(new UserError(d.stage==='download'?'書き起こしの部品を取り込めませんでした（初回は約 250MB を取り込みます。ネットワークにつないで、もう一度お試しください）':'この音源の歌詞は書き起こせませんでした'));}
+    };
+    w.onerror=e=>{end();console.error(e&&e.message||e);ng(new UserError('歌詞の書き起こしを始められませんでした（このブラウザでは使えないか、部品を読み込めません）'));};
+    w.postMessage({type:'run',pcm:x,sr,lang:locale});
+  });
+}
+// ブラウザ版の書き起こしは、初回に大きな部品を取り込む。取り込んでよいかを、最初の 1 回だけ確かめる
+function sttConsent(){
+  try{if(localStorage.getItem('cw-stt')==='ok')return true;}catch(e){}
+  const yes=window.confirm('歌詞の書き起こしには、初回だけ約 250MB の部品の取り込みが必要です（Wi-Fi を推奨。2 回目からは取り込みません）。\n\n取り込んで、歌詞も書き起こしますか？\n「キャンセル」を選ぶと、コードだけを聴き取ります。');
+  try{if(yes)localStorage.setItem('cw-stt','ok');else{q('lg').value='off';localStorage.setItem('cw-lang','off');}}catch(e){}
+  return yes;
+}
 // 音源だけのとき：どの音源を、どの設定で聴き取ったか（同じなら聴き取り直さない）
-const genKey=()=>S.audio?[S.audio.name,S.audio.size,S.audio.lastModified,bpmOf('bpm')||'auto',q('bp').value,q('gr').value,q('pl').value,NATIVE?q('lg').value:'-'].join('|'):'';
-/** 音源だけから譜面を作る：コードを聴き取り、アプリの中なら歌詞も書き起こして、歌詞の中にコードを置く */
-/** 音源を聴く：コードを聴き取り、アプリの中なら歌詞も書き起こす（歌詞は、文字ごとの時刻つき） */
+const genKey=()=>S.audio?[S.audio.name,S.audio.size,S.audio.lastModified,bpmOf('bpm')||'auto',q('bp').value,q('gr').value,q('pl').value,STT_OK?q('lg').value:'-'].join('|'):'';
+/** 音源を聴く：コードを聴き取り、歌詞も書き起こす（アプリ版は端末の機能、ブラウザ版は stt-worker.js。歌詞は、文字ごとの時刻つき） */
 async function hear(pg,bpmHint){
+  // ブラウザ版は、初回に大きな部品を取り込んでよいかを確かめる（断られたら、コードだけ）
+  const lang=STT_OK&&(q('lg').value==='off'||NATIVE||sttConsent())?q('lg').value:'off';
   pg.hidden=false;pg.value=0;
   const an=await A.get(bpmOf('bpm'),bpmHint,pg,status);
   status('コードを聴き取っています…');pg.removeAttribute('value');await new Promise(r=>setTimeout(r,30));
   const rec=FW.recognize(an,{beatsPerBar:+q('bp').value,grid:q('gr').value});
   let tokens=[],why='';
-  const lang=q('lg').value;
-  if(NATIVE&&lang!=='off'){
+  if(lang!=='off'){
     status('歌詞を書き起こしています…');
-    try{const m=A.pcm();tokens=await transcribe(m.x,m.sr,lang,t=>{if(t)status(t);});}
-    catch(e){console.error(e);why=errText(e);}
+    try{
+      const m=A.pcm();
+      if(NATIVE)tokens=await transcribe(m.x,m.sr,lang,t=>{if(t)status(t);});
+      else tokens=await transcribeWeb(m.x,m.sr,lang,(stage,p)=>{
+        if(stage==='load'){pg.removeAttribute('value');status('歌詞の書き起こしを準備しています…');return;}
+        pg.value=p;
+        status(stage==='download'?'書き起こしの部品を取り込んでいます（初回のみ・約 250MB）… '+Math.round(p*100)+'%':'歌詞を書き起こしています… '+Math.round(p*100)+'%（1 曲あたり数分かかります）');
+      });
+    }catch(e){console.error(e);why=errText(e);}
   }
   return {an,rec,tokens,why,lang};
 }
@@ -707,7 +900,7 @@ async function fromAudio(pg){
   if(!rec.stereo)note+='（モノラルの音源のため、コードの聴き取りは粗めです）';
   let warn='';
   if(why)warn='歌詞は書き起こせませんでした（'+why+'）。コードだけを聴き取りました。';
-  else if(NATIVE&&lang!=='off'&&!g.lines)warn='歌詞は聞き取れませんでした（歌のない曲か、言語の設定が違うかもしれません）。コードだけを聴き取りました。';
+  else if(lang!=='off'&&!g.lines)warn='歌詞は聞き取れませんでした（歌のない曲か、言語の設定が違うかもしれません）。コードだけを聴き取りました。';
   return {text:g.text,note,warn,lyrics:g.lines>0};
 }
 
@@ -716,9 +909,10 @@ async function fromAudio(pg){
  * 音源から聴き取ったコードを歌詞の中に置く。できなかったときは why に理由を入れて返す
  */
 async function fromLyrics(pg,raw,bpmHint){
-  if(!NATIVE)return {why:'web'};
+  if(!STT_OK)return {why:'web'};
   if(q('lg').value==='off')return {why:'off'};
   const h=await hear(pg,bpmHint);
+  if(h.lang==='off')return {why:'off'}; // ブラウザ版で、書き起こしの部品の取り込みを断ったとき
   if(h.why)return {why:h.why};
   if(!h.tokens.length)return {why:'歌を聞き取れませんでした'};
   // 曲名などは先頭に残し、歌詞の行だけを突き合わせる
@@ -848,7 +1042,7 @@ async function run(){
       const cur=q('sheet').value,gk=genKey();
       if(!cur.trim()||(S.gen&&S.gen.text===cur&&S.gen.key!==gk)){
         const r=await fromAudio(pg);
-        q('sheet').value=r.text;S.gen={text:r.text,key:gk};fitSheet();q('sheet').scrollTop=0;readNote(r.note,r.warn);heard=r.lyrics?'コードと歌詞':'コード';
+        q('sheet').value=r.text;S.gen={text:r.text,key:genKey()};fitSheet();q('sheet').scrollTop=0;readNote(r.note,r.warn);heard=r.lyrics?'コードと歌詞':'コード';
       }
     }
     // 2) 譜面にする：コード行＋歌詞行の形なら [C]歌詞 の形へ。曲の情報は入力欄を優先
@@ -871,7 +1065,7 @@ async function run(){
     }else if(!sheet.blocks.length){
       out=text.trim()+'\n';P.hide();
       msg='コードが見つからないため、音源は使わずに出力しました'+(
-        lyrWhy==='web'?'。歌詞だけの材料に音源からコードを置くのは、iPhone・iPad 用のアプリで使えます（歌っている位置を、音源から聴き取る必要があるため）'
+        lyrWhy==='web'?'。歌詞だけの材料に音源からコードを置くには、歌の書き起こしが要りますが、このブラウザでは使えません（歌っている位置を、音源から聴き取る必要があるため）'
         :lyrWhy==='off'?'。歌詞にコードを置くには、「音源を使うときの設定」の「歌詞の書き起こし」で言語を選んでください'
         :lyrWhy==='mismatch'?'。材料の歌詞と、音源の歌が合いませんでした（別の曲か、言語の設定が違うかもしれません）'
         :lyrWhy?'。歌っている位置を聴き取れず、歌詞にコードを置けませんでした（'+lyrWhy+'）'
@@ -935,7 +1129,8 @@ q('sv').addEventListener('click',async()=>{
 });
 q('clr').addEventListener('click',()=>{
   drop('fdoc',()=>setDocs([]));drop('fimg',()=>setImgs([]));drop('faud',()=>setAudio(null));
-  ['ti','ar','ke','ca','ly','cm','yr','bpm','sheet','out'].forEach(i=>{q(i).value='';delete q(i).dataset.auto;});status3('');
+  ['ti','ar','ke','ca','ly','cm','yr','bpm','sheet','out','yturl'].forEach(i=>{q(i).value='';delete q(i).dataset.auto;});status3('');
+  ytClose();
   S.readKey=null;S.title='';S.gen=null;fitSheet();P.hide();readNote('');status('');status2('クリアしました');
 });
 })();
