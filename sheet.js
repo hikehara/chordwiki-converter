@@ -24,6 +24,7 @@
  *    ページごとに最もよく合う流儀を選ぶ（例：U-FRET は右端そろえ）
  *  - セクション見出し（[Verse]・サビ など）は {comment:…}、「×2」は繰り返し記号として残す
  *  - 設定画面などの UI の文字は、コード行や曲名と取り違えないようにする
+ *  - どのページにもコード行がないときは、歌詞だけの材料（歌詞サイトのスクショなど）として、歌詞の行を読む
  *  - スクロールして撮った複数枚の重なり（同じ行）は 1 回だけにし、画面の端で欠けた版より
  *    欠けていない版を採る
  */
@@ -351,8 +352,46 @@
     }
   }
 
-  /** 1 ページ（スクショ 1 枚）を譜面の行に */
-  function pageToItems(page, isFirst, meta) {
+  // 歌詞のページで、歌詞でない行（作詞・作曲の表示やサイトの文字）
+  const CREDIT = /作詞|作曲|編曲|ログイン|会員|検索|メニュー|お気に入り|広告|ランキング|シェア|ツイート|コピー|歌ネット|j-?lyric|うたまっぷ|jasrac|無断|©|[:：]/i;
+  /**
+   * 歌詞だけのページ（歌詞サイトのスクショなど。コード行がない）：同じ大きさの文字で続く、いちばん長いまとまりを歌詞として読む。
+   * 曲名・ボタン・広告などは、文字の大きさが違うか、離れているので入らない
+   * @returns {{first:number, items:object[]}|null}
+   */
+  function lyricsPage(lines, H) {
+    const cand = lines.map(l => {
+      if (l.cls.type === 'section') return { sec: true };
+      if (l.cls.type !== 'text' && l.cls.type !== 'chords') return null;
+      const t = l.cls.type === 'text' ? cleanText(l.cls.words) : norm(l.text || '').trim();
+      const letters = [...t].filter(c => CJK.test(c) || /[A-Za-z]/.test(c)).length;
+      return !t || letters < 2 || l.conf < 40 || CREDIT.test(t) || SITEWORD.test(t) ? null : { t };
+    });
+    const hs = lines.filter((l, i) => cand[i] && !cand[i].sec).map(l => l.h);
+    if (hs.length < 4) return null;
+    const hM = median(hs), ok = i => cand[i] && (cand[i].sec || (lines[i].h >= 0.7 * hM && lines[i].h <= 1.45 * hM));
+    let best = null, cur = null;
+    for (let i = 0; i < lines.length; i++) {
+      if (!ok(i)) continue;
+      if (cur && lines[i].bbox.y0 - lines[cur.end].bbox.y1 < 4 * hM) cur.end = i; else cur = { start: i, end: i, n: 0 };
+      if (!cand[i].sec) cur.n++;
+      if (!best || cur.n > best.n) best = { ...cur };
+    }
+    if (!best || best.n < 4) return null;
+    const idx = []; for (let i = best.start; i <= best.end; i++) if (ok(i)) idx.push(i);
+    const gaps = []; for (let k = 1; k < idx.length; k++) gaps.push(lines[idx[k]].bbox.y0 - lines[idx[k - 1]].bbox.y1);
+    const usual = median(gaps.filter(g => g > 0)) || 0;
+    const items = idx.map((i, k) => {
+      const l = lines[i], prev = k ? lines[idx[k - 1]] : null;
+      const para = !!prev && l.bbox.y0 - prev.bbox.y1 > Math.max(1.4 * Math.max(l.h, prev.h), 1.7 * usual);
+      const base = { y: l.bbox.y0, yRel: l.bbox.y0 / H, para };
+      return cand[i].sec ? { kind: 'section', text: l.cls.label, ...base } : { kind: 'lyric', text: cand[i].t, ...base };
+    });
+    return { first: best.start, items };
+  }
+
+  /** 1 ページ（スクショ 1 枚）を譜面の行に。lyricsMode：コード行のないページを、歌詞のページとして読む */
+  function pageToItems(page, isFirst, meta, lyricsMode) {
     // 暗い地に明るい文字の行（サイトのヘッダーや色付きのボタン）は、譜面でも曲名でもないので使わない
     const Hpx = page.H || 0;
     const lines = page.lines.filter(l => !l.dark && !(Hpx && l.bbox.y1 >= Hpx * 0.994)).map(l => ({ ...l, cls: classify(l), h: l.bbox.y1 - l.bbox.y0 })).sort((a, b) => a.bbox.y0 - b.bbox.y0);
@@ -363,7 +402,12 @@
     const strongIdx = []; lines.forEach((l, i) => { if (l.cls.type === 'chords' && l.cls.strong) strongIdx.push(i); });
     const lyricBelow = i => { const n = lines[i + 1]; return !!n && n.cls.type === 'text' && n.bbox.y0 - lines[i].bbox.y1 < 1.6 * lines[i].h && [...norm(n.text)].filter(c => CJK.test(c) || /[A-Za-z]/.test(c)).length >= 4; };
     const isScore = strongIdx.length >= 2 || (strongIdx.length === 1 && lines[strongIdx[0]].cls.clean >= 3 && (lines[strongIdx[0]].cls.cleanLong >= 1 || lyricBelow(strongIdx[0])));
-    if (!isScore) { if (isFirst) readMeta(lines, meta); return []; }
+    if (!isScore) {
+      const ly = lyricsMode ? lyricsPage(lines, H) : null;
+      if (ly) { if (isFirst) readMeta(lines.slice(0, ly.first), meta); return ly.items; }
+      if (isFirst) readMeta(lines, meta);
+      return [];
+    }
     // 本文の範囲：最初の確かなコード行から、最後の確かなコード行（とその直下の歌詞）まで。
     // その外側は、すぐ隣に続く見出し・きれいなコード行だけを加える（画面上部や下部の UI の文字を入れない）
     const hRef = median(strongIdx.map(i => lines[i].h)) || 30;
@@ -651,7 +695,13 @@
    */
   SH.fromOcr = function (pages, opts) {
     const meta = { title: '', artist: '', capo: null, key: '' };
-    const per = pages.map((p, i) => pageToItems(p, i === 0, meta));
+    let per = pages.map((p, i) => pageToItems(p, i === 0, meta));
+    // どのページにもコード行がないとき：歌詞だけの材料（歌詞サイトのスクショなど）として読む
+    if (per.every(x => !x.length)) {
+      const m2 = { title: '', artist: '', capo: null, key: '' };
+      const per2 = pages.map((p, i) => pageToItems(p, i === 0, m2, true));
+      if (per2.some(x => x.length)) { per = per2; Object.assign(meta, m2); }
+    }
     const chordSeq = t => (t.match(/\[[^\]]*\]/g) || []).join('');
     const items = opts && opts.join === 'concat' ? per.reduce((a, x, i) => {
       x = x.slice();

@@ -831,6 +831,110 @@
     return res;
   };
 
+  // 突き合わせの単位：日本語は 1 文字、英数字は 1 語。空白や記号は単位にせず、前の単位に付ける
+  const RE_UNIT = /[A-Za-z0-9À-ɏ]+(?:['’][A-Za-z]+)*|[぀-ヿ㐀-鿿豈-﫿々〆ｦ-ﾟ]/g;
+  const isKanji = ch => /^[㐀-鿿豈-﫿々]$/.test(ch);
+  const unitKey = u => u.normalize('NFKC').toLowerCase().replace(/['’]/g, '').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  function lyricUnits(text) {
+    const out = []; let m, last = 0, lead = '';
+    RE_UNIT.lastIndex = 0;
+    while ((m = RE_UNIT.exec(text))) {
+      const gapTxt = text.slice(last, m.index);
+      if (out.length) out[out.length - 1].t += gapTxt; else lead += gapTxt;
+      out.push({ t: (out.length ? '' : lead) + m[0], u: unitKey(m[0]) });
+      last = RE_UNIT.lastIndex;
+    }
+    if (out.length) out[out.length - 1].t += text.slice(last);
+    return out;
+  }
+
+  /**
+   * 正しい歌詞（材料のテキスト）を、音源の書き起こし（文字ごとの時刻つき）と突き合わせて、歌詞の文字に時刻を付ける。
+   * 書き起こしは聞き違いや聞き漏らしがあるが、合っている文字が目印になる。歌詞の文字は材料のとおりに使い、
+   * 書き起こしからは「いつ歌っているか」だけをもらう。
+   *  - 聞き違いの文字も、並びの上で対応する歌詞の文字に時刻を渡す
+   *  - 聞き漏らした文字は、前後の目印の間に並べる
+   *  - 材料にない歌（省かれた繰り返し・写っていない部分）が長く続くところは、書き起こしの文字で補う
+   * @param {string} text 歌詞（1 行ずつ。空行は段落。{comment:…} などの行は、次の歌詞の行の前に置く）
+   * @param {{t:string, s:number, e:number}[]} tokens 書き起こし
+   * @returns {{tokens:object[], lines:number, units:number, exact:number, loose:number, added:number}}
+   *   tokens：FW.audioSheet に opts.clean=false で渡す。exact：書き起こしと同じ文字だった数、loose：目印なしで並べた行の数、
+   *   added：書き起こしで補った文字の数
+   */
+  FW.alignLyrics = function (text, tokens) {
+    // 歌詞の行 → 単位
+    const R = []; let ln = 0, para = false, head = [];
+    for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+      const line = raw.replace(/\s+$/, '');
+      if (!line.trim()) { para = true; continue; }
+      if (/^\{.*\}$/.test(line.trim())) { head.push(line.trim()); continue; }
+      const us = lyricUnits(line);
+      if (!us.length) continue;
+      us.forEach((u, i) => R.push({ t: u.t, u: u.u, ln, first: i === 0, para: i === 0 && para, head: i === 0 ? head : null }));
+      ln++; para = false; head = [];
+    }
+    // 書き起こし → 単位（1 つの文字や単語が、複数の単位に分かれるときは、時間を等分する）
+    const H = [];
+    for (const k of FW.cleanLyricTokens(tokens)) {
+      const us = lyricUnits(k.t);
+      us.forEach((u, i) => H.push({ t: u.t, u: u.u, s: k.s + (k.e - k.s) * i / us.length, e: k.s + (k.e - k.s) * (i + 1) / us.length, brk: i === us.length - 1 ? k.brk : 0 }));
+    }
+    const n = R.length, m = H.length;
+    if (!n || !m) return { tokens: [], lines: ln, units: n, exact: 0, loose: 0, added: 0 };
+    // 並びを保ったまま、いちばんよく合う対応を探す（同じ文字 +2、漢字どうしの違い −0.4、ほかの違い −1、飛ばす −0.75）
+    const W = m + 1, D = new Float32Array((n + 1) * W), B = new Uint8Array((n + 1) * W), GAP = 0.75;
+    for (let j = 1; j <= m; j++) { D[j] = -GAP * j; B[j] = 2; }
+    for (let i = 1; i <= n; i++) {
+      D[i * W] = -GAP * i; B[i * W] = 1;
+      const a = R[i - 1].u, ak = isKanji(a);
+      for (let j = 1; j <= m; j++) {
+        const b = H[j - 1].u;
+        const d = D[(i - 1) * W + j - 1] + (a === b ? 2 : ak && isKanji(b) ? -0.4 : -1);
+        const up = D[(i - 1) * W + j] - GAP, left = D[i * W + j - 1] - GAP;
+        if (d >= up && d >= left) { D[i * W + j] = d; B[i * W + j] = 0; }
+        else if (up >= left) { D[i * W + j] = up; B[i * W + j] = 1; }
+        else { D[i * W + j] = left; B[i * W + j] = 2; }
+      }
+    }
+    const hOf = new Int32Array(n).fill(-1), rOf = new Int32Array(m).fill(-1);
+    for (let i = n, j = m; i > 0 || j > 0;) {
+      const b = B[i * W + j];
+      if (b === 0) { hOf[i - 1] = j - 1; rOf[j - 1] = i - 1; i--; j--; } else if (b === 1) i--; else j--;
+    }
+    let exact = 0;
+    for (let i = 0; i < n; i++) if (hOf[i] >= 0) { R[i].s = H[hOf[i]].s; R[i].e = H[hOf[i]].e; if (R[i].u === H[hOf[i]].u) exact++; }
+    // 聞き漏らした文字：前後の目印の間に並べる（同じ行の目印に寄せる）
+    const durs = H.map(h => h.e - h.s).sort((a, b) => a - b), step0 = Math.min(0.6, Math.max(0.15, durs[durs.length >> 1] || 0.3));
+    const anchored = new Set(); for (let i = 0; i < n; i++) if (hOf[i] >= 0) anchored.add(R[i].ln);
+    for (let i = 0; i < n;) {
+      if (hOf[i] >= 0) { i++; continue; }
+      let j = i; while (j < n && hOf[j] < 0) j++;
+      const prev = i > 0 ? R[i - 1] : null, next = j < n ? R[j] : null, k = j - i;
+      const tA = prev ? prev.e : Math.max(0, next.s - k * step0), tB = next ? next.s : tA + k * step0;
+      const step = Math.min(step0, Math.max(0, tB - tA) / k);
+      // 次の目印と同じ行の文字は、次の目印の直前に置く。それ以外は、前の目印の直後から順に置く
+      let cut = j; while (next && cut > i && R[cut - 1].ln === next.ln) cut--;
+      if (!prev) cut = i;
+      for (let q = i; q < cut; q++) { R[q].s = tA + (q - i) * step; R[q].e = R[q].s + step; }
+      for (let q = cut; q < j; q++) { R[q].s = tB - (j - q) * step; R[q].e = R[q].s + step; }
+      i = j;
+    }
+    const loose = ln - anchored.size;
+    // 材料にない歌：書き起こしだけに長く続く部分（日本語 10 文字・英語 4 語以上）は、書き起こしの文字で補う
+    const out = []; let added = 0, t = 0;
+    const push = k => { k.s = Math.max(k.s, t); k.e = Math.max(k.e, k.s); t = k.s; out.push(k); };
+    for (let i = 0, j = 0; i < n || j < m;) {
+      if (j < m && rOf[j] < 0 && (i >= n || hOf[i] < 0 ? H[j].s <= (i < n ? R[i].s : Infinity) : true)) {
+        let e = j; while (e < m && rOf[e] < 0) e++;
+        const words = H.slice(j, e), w = words.reduce((a, h) => a + (/^[a-z0-9]/.test(h.u) ? 2.5 : 1), 0);
+        if (w >= 10) for (const h of words) { push({ t: h.t, s: h.s, e: h.e, brk: h.brk }); added++; }
+        j = e; continue;
+      }
+      if (i < n) { const r = R[i]; push({ t: r.t, s: r.s, e: r.e, ln: r.ln, para: r.para, head: r.head, brk: 0 }); if (hOf[i] >= 0) j = Math.max(j, hOf[i] + 1); i++; }
+    }
+    return { tokens: out, lines: ln, units: n, exact, loose, added };
+  };
+
   /** 歌詞を行に分ける：歌の切れ目（次の音までが長いところ・句読点）で、1 行が 2〜4 小節になるように選ぶ。spb：1 拍の秒数 */
   function splitLyricLines(T, bpb, barStart, spb) {
     const n = T.length, lines = [];
@@ -875,7 +979,7 @@
    * @param {object} an FW.analyze の結果
    * @param {object} rec FW.recognize の結果
    * @param {{t:string, s:number, e:number}[]} tokens 歌詞（なければ空）
-   * @param {{perLine?:number, key?:boolean}} opts
+   * @param {{perLine?:number, key?:boolean, clean?:boolean}} opts
    * @returns {{text:string, lines:number, chars:number, bars:number, instBars:number}}
    */
   FW.audioSheet = function (an, rec, tokens, opts) {
@@ -901,7 +1005,8 @@
     const out = [];
     if (opts.key !== false && rec.key) out.push('{key:' + rec.key + '}');
     const totalBars = Math.ceil((last + 1 - barFloor(first)) / bpb);
-    const T = FW.cleanLyricTokens(tokens).filter(k => k.e > an.beats[first] && k.s < an.beatEnd[last]);
+    // opts.clean=false：歌詞は整え済み（FW.alignLyrics の結果）。文字はそのまま使い、行の区切り（ln）も決まっている
+    const T = opts.clean === false ? (tokens || []).map(k => ({ ...k })) : FW.cleanLyricTokens(tokens).filter(k => k.e > an.beats[first] && k.s < an.beatEnd[last]);
     if (!T.length) {
       // 歌詞なし：時刻入りのコード表（8 小節ごとに時刻。時刻は、音源と合わせ直すときの目安になる）
       for (let b0 = barFloor(first); b0 <= last; b0 += 2 * per * bpb) {
@@ -912,7 +1017,20 @@
       return { text: out.join('\n').trim() + '\n', lines: 0, chars: 0, bars: totalBars, instBars: totalBars };
     }
     for (const k of T) { k.fb = beatAt(an, k.s); k.fe = Math.max(k.fb, beatAt(an, k.e)); k.jb = Math.min(last, Math.max(first, Math.floor(k.fb + 0.35))); }
-    const L = splitLyricLines(T, bpb, rec.barStart, 60 / rec.bpm);
+    // 行に分ける：材料の歌詞（ln つき）は材料の行のまま。書き起こしだけの部分は、歌の切れ目で分ける
+    const L = [];
+    for (let i = 0; i < T.length;) {
+      let j = i + 1;
+      if (T[i].ln == null) {
+        while (j < T.length && T[j].ln == null) j++;
+        splitLyricLines(T.slice(i, j), bpb, rec.barStart, 60 / rec.bpm).forEach(l => L.push({ i0: l.i0 + i, i1: l.i1 + i }));
+      } else {
+        // 材料の 1 行。ただし行の途中で 2 小節ぶん歌が空くところ（間奏をまたぐ行）は、そこで分ける
+        while (j < T.length && T[j].ln === T[i].ln && T[j].fb - T[j - 1].fb < 2 * bpb) j++;
+        L.push({ i0: i, i1: j, fixed: true });
+      }
+      i = j;
+    }
     // 拍の持ち主を、時間の順に決める：歌詞の行か、歌のない小節（イントロ・間奏・アウトロ）
     const units = [], pk = Math.floor(bpb / 2);
     let cursor = first, prev = null;
@@ -967,9 +1085,13 @@
         while (mi < marks.length && marks[mi].idx === i) txt += '[' + marks[mi++].nm + ']';
         txt += /\]$/.test(txt) ? T[i].t.replace(/^\s+/, '') : T[i].t; chars += [...T[i].t.trim()].length;
       }
-      txt = txt.replace(/\s+/g, ' ').replace(/\s+$/, '') + marks.slice(mi).map(m => '[' + m.nm + ']').join(' ');
-      if (ui && units[ui - 1].kind === 'lyric' && u.gapBefore >= 1.5 * bpb) blank(); // 歌が 1 小節あまり空いたら、段落を分ける
-      out.push(txt.replace(/^\s+/, ''));
+      if (!u.fixed) txt = txt.replace(/\s+/g, ' ').replace(/^\s+/, '');
+      txt = txt.replace(/\s+$/, '') + marks.slice(mi).map(m => '[' + m.nm + ']').join(' ');
+      const h0 = T[u.i0];
+      // 段落：材料の歌詞は材料の空行のとおり。書き起こしは、歌が 1 小節あまり空いたところ
+      if (h0.head && h0.head.length) { blank(); out.push(...h0.head); }
+      else if (u.fixed ? h0.para : ui && units[ui - 1].kind === 'lyric' && u.gapBefore >= 1.5 * bpb) blank();
+      out.push(txt);
     });
     return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n', lines: L.length, chars, bars: totalBars, instBars };
   };

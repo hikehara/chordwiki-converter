@@ -17,6 +17,9 @@ checks = [
     ("歌詞の書き起こしに応える", isinstance(r.get("stt"), dict) and (r["stt"].get("tokens", 0) > 0 or bool(r["stt"].get("error")))),
     # ページ → アプリ → ページの受け渡し：使える環境なら歌詞の入った譜面になり、使えない環境ならコードだけになってその旨が出る
     ("音源だけから歌詞つきの譜面にする", r.get("sung", "").startswith("できました") and ("天気" in r.get("sungSheet", "") or "書き起こせませんでした" in r.get("sungNote", ""))),
+    # 歌詞だけの材料＋音源：使える環境なら、歌詞は材料のまま・コードは音源から。使えない環境なら、その旨を出して歌詞をそのまま出力する
+    ("歌詞の材料に、音源からコードを置く", (r.get("lyr", "").startswith("できました") and r.get("lyrKept") is True and r.get("lyrChords", 0) > 0)
+        or (r.get("lyr", "").startswith("コードが見つからない") and "聴き取れず" in r.get("lyr", ""))),
 ]
 failed = 0
 for name, ok in checks:

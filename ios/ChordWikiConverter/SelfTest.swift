@@ -161,6 +161,14 @@ extension WebViewController {
       const t0 = Date.now();
       while (Date.now() - t0 < 200000 && !/^(できました|うまくいきません|この音源|コードが見つからない)/.test($('st').textContent)) await sleep(200);
       out.sung = $('st').textContent; out.sungSheet = $('sheet').value; out.sungNote = $('rst').textContent; out.sungOut = $('out').value;
+      // 歌詞だけの材料＋音源：歌詞の文字は材料のまま（漢字の使い方が書き起こしと違っていても）、コードは音源から置く
+      const lyrics = ['今日はとても良い天気です', '明日も晴れると良いですね', '', '週末は、皆で海へ出掛けましょう'];
+      $('sheet').value = lyrics.join('\n'); $('st').textContent = ''; $('go').click();
+      const t1 = Date.now();
+      while (Date.now() - t1 < 200000 && !/^(できました|うまくいきません|この音源|コードが見つからない)/.test($('st').textContent)) await sleep(200);
+      out.lyr = $('st').textContent; out.lyrSheet = $('sheet').value; out.lyrNote = $('rst').textContent;
+      out.lyrKept = lyrics.filter(l => l).every(l => $('sheet').value.split('\n').some(x => x.replace(/\[[^\]]*\]/g, '') === l));
+      out.lyrChords = ($('sheet').value.match(/\[[A-G][^\]]*\]/g) || []).length;
     } catch (e) { out.sungError = String(e && e.stack || e); }
     return JSON.stringify(out);
     """#
