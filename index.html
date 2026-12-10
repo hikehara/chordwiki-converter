@@ -174,7 +174,7 @@ meter{width:120px;height:10px}
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 20（2026-12-10）</span></p>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 21（2026-12-10）</span></p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。<span id="ytlead" hidden>YouTube の動画は、再生した音を聴き取って音源にします。</span>選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
@@ -670,12 +670,18 @@ async function ytStart(){
   const rec=new L.Recorder({threshold:mode==='mic'?3e-5:5e-4,maxSec:900,onLevel:rms=>{Y.rms=rms;},onLimit:()=>{if(!Y.endAt)Y.endAt=performance.now();}});
   try{rec.prepare();}catch(e){yst(e.message||String(e));return;}
   q('ytgo').disabled=true;yst(mode==='mic'?'マイクの許可を待っています…':'共有の許可を待っています…');
-  let stream;
+  let stream;const asked=performance.now();
   try{stream=mode==='mic'?await L.micStream():await L.tabStream(mode==='tab');}
   catch(e){
     const denied=e&&(e.name==='NotAllowedError'||e.name==='AbortError');
     if(!denied)console.error(e);
     rec.stop();ytButtons(false);
+    // タブの音：許可の画面を出す間もなく断られた、または対応していないとき＝このブラウザでは取り込めない。マイクがあれば切り替える
+    const cannot=mode!=='mic'&&(e&&e.name==='NotSupportedError'||denied&&performance.now()-asked<400);
+    if(cannot&&[...q('ytm').options].some(o=>o.value==='mic')){
+      q('ytm').value='mic';ytNote();
+      yst('このブラウザでは、タブの音を取り込めないようです。「マイクで聴き取る」に切り替えました。もう一度「聴き取りを始める」を押してください');return;
+    }
     yst(denied?'許可されなかったため、聴き取りを始めませんでした':'音を取り込めませんでした：'+(e&&e.message||e));return;
   }
   if(!stream.getAudioTracks().length){

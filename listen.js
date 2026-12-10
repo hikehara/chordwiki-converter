@@ -115,10 +115,18 @@
 
   // ---------------------------------------------------------------- 音の取り込み口
   const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false }; // 音楽をそのまま録る（通話向けの加工を切る）
-  /** この環境で使える取り込み方 */
+  /**
+   * この環境で使える取り込み方。
+   * tab：タブの音を取り込めるのは、パソコンの Chromium 系（Chrome・Edge など）だけ。
+   *   iPhone・iPad（どのブラウザも）・Android・Safari・Firefox は、画面共有の入口（getDisplayMedia）があっても、
+   *   タブの音は取れない（許可の画面も出さずに断る）。入口の有無だけでは決めない
+   */
   L.support = function () {
-    const md = G.navigator && G.navigator.mediaDevices;
-    return { tab: !!(md && md.getDisplayMedia), mic: !!(md && md.getUserMedia), audio: !!(G.AudioContext || G.webkitAudioContext) };
+    const nav = G.navigator || {}, md = nav.mediaDevices, ua = nav.userAgent || '', uad = nav.userAgentData;
+    const ios = /iPad|iPhone|iPod/.test(ua) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+    const mobile = ios || /Android/i.test(ua) || !!(uad && uad.mobile);
+    const chromium = uad && uad.brands && uad.brands.length ? uad.brands.some(x => /Chromium/i.test(x.brand)) : /Chrome\/\d+/.test(ua) && !/Edge\/\d+/.test(ua);
+    return { tab: !!(md && md.getDisplayMedia) && chromium && !mobile, mic: !!(md && md.getUserMedia), audio: !!(G.AudioContext || G.webkitAudioContext) };
   };
   /**
    * タブの音を取り込む（画面共有の仕組み）。thisTab：このページ自身（中の埋め込みプレーヤーの音）を取り込む
