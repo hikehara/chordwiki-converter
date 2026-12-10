@@ -106,7 +106,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             do {
                 let url = try await self.importer.export(song)
                 let path = self.files.register(music: url)
-                self.send(["type": "music", "ok": true, "url": path, "name": song.displayName(ext: url.pathExtension), "title": song.title, "artist": song.artist])
+                self.send(["type": "music", "ok": true, "url": path, "name": song.displayName(ext: url.pathExtension), "title": song.title, "artist": song.artist, "composer": song.composer, "year": song.year])
             } catch {
                 self.send(["type": "music", "ok": false, "error": error.localizedDescription])
             }

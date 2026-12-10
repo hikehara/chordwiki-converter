@@ -337,6 +337,8 @@
       if (cp) meta.capo = +cp[2]; else if (/no\s*capo|カポ\s*[:：]?\s*なし/i.test(t)) meta.capo = 0;
       const ky = /(key|キー)\s*[:：]\s*([A-G][#b]?m?)/i.exec(t);
       if (ky) meta.key = ky[2];
+      // 「作詞：○○　作曲：○○」の表示（歌詞サイトやコード譜サイトの、曲名の近くにある）
+      if (/作詞|作曲/.test(t) && l.conf > 50) { const c = SH.parseCredits(t); for (const k of ['lyricist', 'composer']) if (c[k] && !meta[k] && c[k].length <= 40) meta[k] = c[k]; }
     }
     const stripMeta = t => t.replace(/\s*(capo|カポ|key\s*[:：]|キー\s*[:：]|tuning|チューニング|原曲キー).*$/i, '').trim();
     const ok = l => { const t = stripMeta(cleanText(l.cls.words)); return l.conf > 50 && t.length >= 1 && !/[:：]/.test(t) && !UI.test(t) && !/^[\d\s.%?]+$/.test(t); };
@@ -694,11 +696,11 @@
    * @returns {{text:string, meta:object, items:object[], conv:string[]}}
    */
   SH.fromOcr = function (pages, opts) {
-    const meta = { title: '', artist: '', capo: null, key: '' };
+    const meta = { title: '', artist: '', capo: null, key: '', lyricist: '', composer: '' };
     let per = pages.map((p, i) => pageToItems(p, i === 0, meta));
     // どのページにもコード行がないとき：歌詞だけの材料（歌詞サイトのスクショなど）として読む
     if (per.every(x => !x.length)) {
-      const m2 = { title: '', artist: '', capo: null, key: '' };
+      const m2 = { title: '', artist: '', capo: null, key: '', lyricist: '', composer: '' };
       const per2 = pages.map((p, i) => pageToItems(p, i === 0, m2, true));
       if (per2.some(x => x.length)) { per = per2; Object.assign(meta, m2); }
     }
@@ -717,6 +719,7 @@
     const out = [];
     if (meta.title) out.push('{title:' + meta.title + '}');
     if (meta.artist) out.push('{subtitle:' + meta.artist + '}');
+    if (SH.formatCredits(meta)) out.push('{comment:' + SH.formatCredits(meta) + '}');
     if (meta.key) out.push('{key:' + meta.key + '}');
     if (meta.capo) out.push('{comment:Capo ' + meta.capo + '}');
     items.forEach((it, i) => {
@@ -773,6 +776,36 @@
   // ================================================================ 曲の情報（曲名・歌手・キー・カポ）と移調
   const DIRECTIVE = /^\{\s*([a-z_]+)\s*:\s*(.*?)\s*\}$/i;
   /** 行が曲の情報なら { k:'title'|'artist'|'key'|'capo', v } を返す */
+  // ---- 作詞・作曲・年（{comment:作詞：A　作曲：B（2010年）} の形で譜面に書く）
+  const CREDIT_LABEL = /(作詞\s*[・･\/&＆]?\s*作曲|作詞|作曲|編曲)\s*[:：]?\s*/g;
+  const YEAR = /((?:19|20)\d{2})\s*年/;
+  /** 「作詞：A　作曲：B（2010年）」「作詞・作曲：A」「2010年」のような文字列かどうか */
+  SH.isCredit = v => /^\s*(作詞|作曲)/.test(norm(String(v || ''))) || /^\s*[（(]?\s*(19|20)\d{2}\s*年\s*[)）]?\s*$/.test(norm(String(v || '')));
+  /** 作詞・作曲・年を読む（「編曲」は読み飛ばす） */
+  SH.parseCredits = function (t) {
+    const text = norm(String(t || '')).replace(/\s+/g, ' ').trim(), out = { lyricist: '', composer: '', year: '' };
+    const y = YEAR.exec(text) || /[（(]\s*((?:19|20)\d{2})\s*[)）]/.exec(text);
+    if (y) out.year = y[1];
+    const marks = []; let m;
+    CREDIT_LABEL.lastIndex = 0;
+    while ((m = CREDIT_LABEL.exec(text))) marks.push({ label: m[1].replace(/\s+/g, ''), from: m.index, to: CREDIT_LABEL.lastIndex });
+    marks.forEach((k, i) => {
+      let v = text.slice(k.to, i + 1 < marks.length ? marks[i + 1].from : text.length);
+      v = v.replace(/[（(]\s*(?:19|20)\d{2}\s*年?\s*[)）]/g, '').replace(/(?:19|20)\d{2}\s*年.*$/, '').replace(/^[\s:：\/／・,、]+|[\s:：\/／・,、|｜]+$/g, '').trim();
+      if (!v) return;
+      if (/作詞.*作曲/.test(k.label)) { if (!out.lyricist) out.lyricist = v; if (!out.composer) out.composer = v; }
+      else if (k.label === '作詞') { if (!out.lyricist) out.lyricist = v; }
+      else if (k.label === '作曲') { if (!out.composer) out.composer = v; }
+    });
+    return out;
+  };
+  /** 作詞・作曲・年を、譜面に書く 1 行の形にする（どれもなければ空） */
+  SH.formatCredits = function (c) {
+    const ly = String(c && c.lyricist || '').trim(), co = String(c && c.composer || '').trim(), yr = (/(19|20)\d{2}/.exec(norm(String(c && c.year || ''))) || [''])[0];
+    const who = ly && co ? (ly === co ? '作詞・作曲：' + ly : '作詞：' + ly + '　作曲：' + co) : ly ? '作詞：' + ly : co ? '作曲：' + co : '';
+    return who ? who + (yr ? '（' + yr + '年）' : '') : yr ? yr + '年' : '';
+  };
+
   function metaOf(line) {
     const d = DIRECTIVE.exec(String(line).trim());
     if (!d) return null;
@@ -785,31 +818,44 @@
       if (cp) return { k: 'capo', v: cp[1] };
       const dn = /^半音\s*(\d+)\s*下げ$/.exec(norm(v).trim());
       if (dn) return { k: 'tune', v: dn[1] };
+      if (SH.isCredit(v)) return { k: 'credit', v };
     }
     return null;
   }
   /** 譜面に書いてある曲の情報を読む */
   SH.readMetaText = function (text) {
-    const m = { title: '', artist: '', key: '', capo: '' };
-    for (const line of plines(text)) { const x = metaOf(line); if (x && x.k in m && !m[x.k]) m[x.k] = x.v; }
+    const m = { title: '', artist: '', key: '', capo: '', lyricist: '', composer: '', year: '' };
+    for (const line of plines(text)) {
+      const x = metaOf(line);
+      if (x && x.k === 'credit') { const c = SH.parseCredits(x.v); for (const k of ['lyricist', 'composer', 'year']) if (!m[k]) m[k] = c[k]; }
+      else if (x && x.k in m && !m[x.k]) m[x.k] = x.v;
+    }
     return m;
   };
   /**
    * 曲の情報を差し替えた譜面を返す。空の項目は、譜面に書いてあるものをそのまま使う。
-   * 何も指定がなければ、譜面には手を付けない
+   * 何も指定がなければ、譜面には手を付けない。
+   * 作詞・作曲・年は、{comment:作詞：A　作曲：B（2010年）} の 1 行にまとめて、アーティストの下に書く
    * @param {string} text
-   * @param {{title?:string, artist?:string, key?:string, capo?:string|number}} f
+   * @param {{title?:string, artist?:string, key?:string, capo?:string|number, lyricist?:string, composer?:string, year?:string|number}} f
    */
   SH.withMeta = function (text, f) {
     f = f || {};
     const val = k => (f[k] == null ? '' : norm(String(f[k])).trim());
-    if (!['title', 'artist', 'key', 'capo'].some(val)) return text;
-    const cur = { title: '', artist: '', key: '', capo: '' }, body = [];
-    for (const line of plines(text)) { const x = metaOf(line); if (x && x.k in cur) { if (!cur[x.k]) cur[x.k] = x.v; continue; } body.push(line); }
-    for (const k of Object.keys(cur)) if (val(k)) cur[k] = k === 'title' || k === 'artist' ? String(f[k]).trim() : val(k);
-    const head = [];
+    const NAMES = ['title', 'artist', 'lyricist', 'composer'];
+    if (!['title', 'artist', 'key', 'capo', 'lyricist', 'composer', 'year'].some(val)) return text;
+    const cur = { title: '', artist: '', key: '', capo: '', lyricist: '', composer: '', year: '' }, body = [];
+    for (const line of plines(text)) {
+      const x = metaOf(line);
+      if (x && x.k === 'credit') { const c = SH.parseCredits(x.v); for (const k of ['lyricist', 'composer', 'year']) if (!cur[k]) cur[k] = c[k]; continue; }
+      if (x && x.k in cur) { if (!cur[x.k]) cur[x.k] = x.v; continue; }
+      body.push(line);
+    }
+    for (const k of Object.keys(cur)) if (val(k)) cur[k] = NAMES.includes(k) ? String(f[k]).trim() : val(k);
+    const head = [], credit = SH.formatCredits(cur);
     if (cur.title) head.push('{title:' + cur.title + '}');
     if (cur.artist) head.push('{subtitle:' + cur.artist + '}');
+    if (credit) head.push('{comment:' + credit + '}');
     if (cur.key) head.push('{key:' + cur.key + '}');
     if (parseInt(cur.capo, 10) > 0) head.push('{comment:Capo ' + parseInt(cur.capo, 10) + '}');
     const rest = body.join('\n').replace(/^\n+/, '');

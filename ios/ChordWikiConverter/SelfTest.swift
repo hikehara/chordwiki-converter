@@ -172,6 +172,12 @@ extension WebViewController {
       out.lyr = $('st').textContent; out.lyrSheet = $('sheet').value; out.lyrNote = $('rst').textContent;
       out.lyrKept = lyrics.filter(l => l).every(l => $('sheet').value.split('\n').some(x => x.replace(/\[[^\]]*\]/g, '') === l));
       out.lyrChords = ($('sheet').value.match(/\[[A-G][^\]]*\]/g) || []).length;
+      // 「ネットで調べる」（知らせるだけ。通信できない環境もあるので、合否には入れない）
+      $('clr').click(); $('ti').value = '果てない空'; $('ar').value = '嵐'; $('st3').textContent = ''; $('net').click();
+      const t2 = Date.now();
+      while (Date.now() - t2 < 30000 && !/^(ネットで調べました|見つかりません|調べられません)/.test($('st3').textContent)) await sleep(200);
+      out.net = $('st3').textContent; out.netFields = [$('ly').value, $('cm').value, $('yr').value].join('|');
+      $('clr').click();
     } catch (e) { out.sungError = String(e && e.stack || e); }
     return JSON.stringify(out);
     """#

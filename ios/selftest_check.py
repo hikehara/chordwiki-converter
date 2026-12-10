@@ -25,6 +25,7 @@ failed = 0
 for name, ok in checks:
     print(("::notice::PASS " if ok else "::error::FAIL ") + name)
     failed += 0 if ok else 1
+print("::notice::ネットで調べる（参考・合否には入れない）：" + str(r.get("netFields", "")) + " ／ " + str(r.get("net", ""))[:80])
 short = {k: (v if len(str(v)) < 160 else str(v)[:160] + "…") for k, v in r.items()}
 print("::notice::" + json.dumps(short, ensure_ascii=False).replace("\n", "\\n")[:900])
 if r.get("error"):

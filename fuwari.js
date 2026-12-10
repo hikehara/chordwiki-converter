@@ -75,9 +75,11 @@
   }
 
   // ---------------------------------------------------------------- テキストの解析
+  // 作詞・作曲・年の行（{comment:作詞：A　作曲：B（2010年）}）。見出しではなく、曲の情報として扱う
+  const isCredit = v => /^\s*(作詞|作曲)/.test(norm(v)) || /^\s*[（(]?\s*(19|20)\d{2}\s*年\s*[)）]?\s*$/.test(norm(v));
   /** コード付きテキスト（ChordWiki 形式）→ メタ情報と、時刻つきのコード列 */
   FW.parseChordText = function (text) {
-    const out = { title: '', subtitle: '', key: '', bpmHint: null, blocks: [], hasTimes: false };
+    const out = { title: '', subtitle: '', key: '', credit: '', bpmHint: null, blocks: [], hasTimes: false };
     let cur = null;
     const lines = text.replace(/\r/g, '').split('\n');
     for (const raw of lines) {
@@ -94,7 +96,8 @@
           if (tm) {
             cur = { time: (+tm[1]) * 60 + (+tm[2]) + (tm[3] ? +('0.' + tm[3]) : 0), chords: [] };
             out.blocks.push(cur); out.hasTimes = true;
-          } else {
+          } else if (isCredit(v)) { if (!out.credit) out.credit = v; }
+          else {
             const b = /BPM\s*[約≒~〜]?\s*(\d+(?:\.\d+)?)/i.exec(norm(v));
             if (b && out.bpmHint === null) out.bpmHint = +b[1];
           }
@@ -123,7 +126,7 @@
    * 時刻（{comment:0:09}）があれば、続くコードのある行の位置の目安として持たせる（出力には書かない）
    */
   FW.parseSheet = function (text) {
-    const meta = { title: '', subtitle: '', key: '', capo: null, bpmHint: null };
+    const meta = { title: '', subtitle: '', key: '', credit: '', capo: null, bpmHint: null };
     const lines = [];
     let pt = null; // 直前に書かれていた時刻（次のコードのある行に持たせる）
     for (const raw of text.replace(/\r/g, '').split('\n')) {
@@ -140,6 +143,7 @@
           const bp = /BPM\s*[約≒~〜]?\s*(\d+(?:\.\d+)?)/i.exec(norm(v));
           if (cp) meta.capo = +(cp[1] || cp[2]);
           else if (bp) { if (meta.bpmHint === null) meta.bpmHint = +bp[1]; }
+          else if (isCredit(v)) { if (!meta.credit) meta.credit = v; }
           else {
             // 時刻（{comment:0:09}）は、続く行を置く位置の目安にする（出力には書かない）
             const tm = /^(\d{1,2}):(\d{2})(?:\.(\d+))?$/.exec(v);
@@ -188,6 +192,62 @@
     // timeSpread:false＝時刻は「この時刻から次の時刻までの間に置く」目安にだけ使う。譜面にない間奏などが間に入るので、
     // コードが時間の中に均等に並ぶとは見なさない
     return { meta, lines, blocks, gaps: [...new Set(gaps)], hasTimes, timeSpread: false, bpmHint: meta.bpmHint, title: meta.title, subtitle: meta.subtitle, key: meta.key };
+  };
+
+  // ---------------------------------------------------------------- 音源のファイルに書いてある曲の情報
+  /**
+   * 音源のファイル（m4a・mp3）に入っている曲の情報を読む：曲名・アーティスト・作曲・アルバム・年。
+   * 購入した曲には、たいてい入っている。作曲の欄は「ソングライター」で、作詞と作曲の区別はない。年は発売年
+   * @param {ArrayBuffer|Uint8Array} buf ファイルの中身
+   * @returns {{title:string, artist:string, composer:string, lyricist:string, album:string, year:string}}
+   */
+  FW.readTags = function (buf) {
+    const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf), n = u.length;
+    const out = { title: '', artist: '', composer: '', lyricist: '', album: '', year: '' };
+    const dec = (bytes, enc) => { try { return new TextDecoder(enc).decode(bytes); } catch (e) { return ''; } };
+    const u32 = o => ((u[o] << 24) | (u[o + 1] << 16) | (u[o + 2] << 8) | u[o + 3]) >>> 0;
+    const tag = o => String.fromCharCode(u[o], u[o + 1], u[o + 2], u[o + 3]);
+    const yearOf = t => (/(19|20)\d{2}/.exec(t) || [''])[0];
+    const set = (k, v) => { v = String(v || '').replace(/\u0000+$/g, '').trim(); if (v && !out[k]) out[k] = k === 'year' ? yearOf(v) : v; };
+    try {
+      if (n > 10 && u[0] === 0x49 && u[1] === 0x44 && u[2] === 0x33) {
+        // mp3：ID3v2
+        const ver = u[3], size = ((u[6] & 127) << 21) | ((u[7] & 127) << 14) | ((u[8] & 127) << 7) | (u[9] & 127), end = Math.min(n, 10 + size);
+        const text = (o, len) => {
+          const enc = u[o], b = u.subarray(o + 1, o + len);
+          if (enc === 1) return dec(b, b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : 'utf-16le').replace(/^﻿/, '');
+          return dec(b, enc === 2 ? 'utf-16be' : enc === 3 ? 'utf-8' : 'windows-1252');
+        };
+        const MAP = { TIT2: 'title', TT2: 'title', TPE1: 'artist', TP1: 'artist', TCOM: 'composer', TCM: 'composer', TEXT: 'lyricist', TXT: 'lyricist', TALB: 'album', TAL: 'album', TDRC: 'year', TYER: 'year', TYE: 'year', TDRL: 'year', TDOR: 'year', TORY: 'year' };
+        for (let o = 10; o + 6 < end;) {
+          let id, len, head;
+          if (ver === 2) { id = String.fromCharCode(u[o], u[o + 1], u[o + 2]); len = (u[o + 3] << 16) | (u[o + 4] << 8) | u[o + 5]; head = 6; }
+          else { id = tag(o); len = ver === 4 ? ((u[o + 4] & 127) << 21) | ((u[o + 5] & 127) << 14) | ((u[o + 6] & 127) << 7) | (u[o + 7] & 127) : u32(o + 4); head = 10; }
+          if (!/^[A-Z0-9]{3,4}$/.test(id) || len <= 0 || o + head + len > end) break;
+          if (MAP[id]) set(MAP[id], text(o + head, len).split('\u0000')[0]);
+          o += head + len;
+        }
+        return out;
+      }
+      // m4a：箱（atom）をたどる。moov → udta → meta → ilst の中に、項目ごとの箱がある
+      const MAP = { '©nam': 'title', '©ART': 'artist', '©wrt': 'composer', '©alb': 'album', '©day': 'year' };
+      const walk = (from, to, depth) => {
+        for (let o = from; o + 8 <= to;) {
+          let size = u32(o); const type = tag(o + 4); let head = 8;
+          if (size === 1) { if (u32(o + 8)) return; size = u32(o + 12); head = 16; } else if (size === 0) size = to - o;
+          if (size < head || o + size > to) return;
+          if (depth === 3 && MAP[type]) {
+            // 中の data の箱：種類（1＝UTF-8）・地域のあとに中身
+            for (let d = o + head; d + 16 <= o + size;) { const ds = u32(d); if (ds < 16) break; if (tag(d + 4) === 'data') { set(MAP[type], dec(u.subarray(d + 16, d + ds), 'utf-8')); break; } d += ds; }
+          } else if ((depth === 0 && type === 'moov') || (depth === 1 && type === 'udta')) walk(o + head, o + size, depth + 1);
+          else if (depth === 2 && type === 'meta') walk(o + head + 4, o + size, 3); // meta は、先頭に版の 4 バイトがある
+          else if (depth === 3 && type === 'ilst') walk(o + head, o + size, 3);
+          o += size;
+        }
+      };
+      walk(0, n, 0);
+    } catch (e) { /* 読めなければ、空のまま返す */ }
+    return out;
   };
 
   // ---------------------------------------------------------------- 信号処理の部品
@@ -1158,6 +1218,7 @@
     const out = [];
     if (parsed.title) out.push('{title:' + parsed.title + '}');
     if (parsed.subtitle) out.push('{subtitle:' + parsed.subtitle + '}');
+    if (parsed.credit) out.push('{comment:' + parsed.credit + '}');
     if (parsed.key) out.push('{key:' + parsed.key + '}');
     const linesPerPara = opts.linesPerPara || 2;
     FW.layout(res, per, true).forEach((ln, li) => {
@@ -1276,6 +1337,7 @@
     const out = [], m = sheet.meta;
     if (m.title) out.push('{title:' + m.title + '}');
     if (m.subtitle) out.push('{subtitle:' + m.subtitle + '}');
+    if (m.credit) out.push('{comment:' + m.credit + '}');
     if (m.key) out.push('{key:' + m.key + '}');
     if (m.capo) out.push('{comment:Capo ' + m.capo + '}');
     else if (res.shift) out.push('{comment:' + (res.shift <= 7 ? 'Capo ' + res.shift : '半音' + (12 - res.shift) + '下げ') + '}');
