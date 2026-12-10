@@ -5,9 +5,9 @@ name: iOS app
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['ios/**', 'index.html', 'fuwari.js', 'sheet.js', 'vendor/**', '.github/workflows/ios-app.yml']
+    paths: ['ios/**', 'index.html', 'fuwari.js', 'sheet.js', 'listen.js', 'ytframe.html', 'vendor/**', '.github/workflows/ios-app.yml']
   pull_request:
-    paths: ['ios/**', 'index.html', 'fuwari.js', 'sheet.js', 'vendor/**', '.github/workflows/ios-app.yml']
+    paths: ['ios/**', 'index.html', 'fuwari.js', 'sheet.js', 'listen.js', 'ytframe.html', 'vendor/**', '.github/workflows/ios-app.yml']
   workflow_dispatch:
 
 permissions:
@@ -40,10 +40,11 @@ jobs:
         run: |
           APP=build/Debug-iphonesimulator/ChordWikiConverter.app
           ls "$APP" | head -40
-          test -f "$APP/index.html" && test -f "$APP/fuwari.js" && test -f "$APP/sheet.js" && test -f "$APP/vendor/pdfjs/pdf.min.js" && test -f "$APP/vendor/tessdata/jpn.traineddata.gz"
+          test -f "$APP/index.html" && test -f "$APP/fuwari.js" && test -f "$APP/sheet.js" && test -f "$APP/listen.js" && test -f "$APP/vendor/pdfjs/pdf.min.js" && test -f "$APP/vendor/tessdata/jpn.traineddata.gz"
           echo "::notice::bundle ok: $(du -sh "$APP" | cut -f1)"
           /usr/libexec/PlistBuddy -c "Print :NSAppleMusicUsageDescription" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :NSSpeechRecognitionUsageDescription" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist"
 
       - name: Scheme and device build (no signing)

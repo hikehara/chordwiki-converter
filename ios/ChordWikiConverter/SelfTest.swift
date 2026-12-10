@@ -4,7 +4,7 @@ import Foundation
 import WebKit
 
 /// 自動の動作確認（シミュレータ用）。`-cwSelfTest` を付けて起動すると、アプリの中のページで
-/// テキスト・音源（アプリ → ページの受け渡し）・PDF・画像の読み取り・音源だけからの聴き取りを順に動かし、
+/// YouTube の欄の表示・テキスト・音源（アプリ → ページの受け渡し）・PDF・画像の読み取り・音源だけからの聴き取りを順に動かし、
 /// 最後に歌詞の書き起こし（合成した声で）を試して、結果を 1 行で出力して終了する（同じ内容を、一時フォルダの selftest-result.json にも残す）。
 /// ミュージックの曲を選ぶ画面そのものは、実機でしか確かめられない。歌詞の書き起こしは、シミュレータでは使えないことがある
 extension WebViewController {
@@ -34,6 +34,24 @@ extension WebViewController {
     func selfTestLoadFailed(_ error: Error) {
         guard ProcessInfo.processInfo.arguments.contains("-cwSelfTest") else { return }
         WebViewController.selfTestFinish("{\"error\":\"page load failed: \(String(describing: error).replacingOccurrences(of: "\"", with: "'"))\"}", code: 1)
+    }
+
+    /// 開発用：`-cwProbe <JavaScript（またはそのファイルのパス）>` を付けて起動すると、ページの中でそれを動かし、
+    /// 返した文字列を 1 行で出力して終了する（途中経過は、ページから selftest の知らせで出せる）
+    func runProbe() {
+        guard !Self.selfTestStarted else { return }
+        Self.selfTestStarted = true
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-cwProbe"), i + 1 < args.count else { print("CWPROBE {\"error\":\"no script\"}"); exit(1) }
+        let script = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? args[i + 1]
+        webView_callAsync(script, arguments: [:]) { result in
+            switch result {
+            case .success(let value): print("CWPROBE " + ((value as? String) ?? String(describing: value)))
+            case .failure(let error): print("CWPROBE {\"error\":\"\(String(describing: error).replacingOccurrences(of: "\"", with: "'"))\"}")
+            }
+            fflush(stdout)
+            exit(0)
+        }
     }
 
     func runSelfTest() {
@@ -205,6 +223,13 @@ extension WebViewController {
       out.version = $('ver').textContent;
       out.secureContext = window.isSecureContext;
       out.musicButton = !$('fmusrow').hidden;
+      // YouTube の URL の欄と「動画を選ぶ」：出ていること、動画を開くと「マイクで聴き取る」が選べて、プレーヤーが中継のページ経由になること
+      // （実際の再生と聴き取りは、通信とマイクが要るので、ここでは確かめない）
+      out.ytRow = !$('fytrow').hidden; out.vidRow = !$('fvidrow').hidden;
+      $('yturl').value = 'https://youtu.be/jNQXAC9IVRw'; $('fyt').click();
+      for (let i = 0; i < 80 && $('ytbox').hidden; i++) await sleep(100);
+      out.ytModes = [...$('ytm').options].map(o => o.value).join(','); out.ytSrc = $('ytf').getAttribute('src') || '';
+      $('ytx').click(); out.ytClosed = $('ytbox').hidden; $('yturl').value = '';
       // 1) テキスト
       $('sheet').value = 'C           G\nまだ見ぬ街の地図をひらいて';
       out.text = await convert(20000); out.textOut = $('out').value;

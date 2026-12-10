@@ -190,7 +190,18 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-cwSelfTest") { runSelfTest() }
+        if ProcessInfo.processInfo.arguments.contains("-cwProbe") { runProbe() }
         #endif
+    }
+
+    // MARK: マイク（再生している音の聴き取り）
+
+    /// ページがマイクを使いたいとき：アプリの中のページ（cwapp://app）からの依頼だけを通す。
+    /// iOS の「マイクへのアクセス」の確認は、これとは別に、初回だけ iOS が出す
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let own = origin.protocol == BundleSchemeHandler.scheme && frame.isMainFrame
+        decisionHandler(own && type == .microphone ? .grant : .deny)
     }
 
     #if DEBUG

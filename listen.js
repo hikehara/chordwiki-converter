@@ -55,6 +55,8 @@
   // プレーヤーは YouTube のページ（iframe）のまま置き、再生の指示と状態の受け取りだけを postMessage で行う
   // （YouTube のスクリプトをこのページの中では動かさない）。Cookie を使わない youtube-nocookie.com を使う
   L.EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
+  // iPhone・iPad アプリ版の中のページ（cwapp://app）には、埋め込みを直接置けない（YouTube に「どのページからの再生か」が
+  // 伝わらず、エラー 153 になる）。そのときは、Web 版と同じ場所に置いた中継のページ（ytframe.html）を間に挟む
   /** プレーヤーの状態（playerState） */
   L.STATE = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 
@@ -62,16 +64,19 @@
     /**
      * @param {HTMLIFrameElement} frame
      * @param {{state?:(s:number)=>void, error?:(code:number)=>void, info?:(i:object)=>void}} on
+     * @param {{via?:string}} [opts] via：中継のページ（ytframe.html）の URL。指定すると、埋め込みをその中に置く
      */
-    constructor(frame, on) {
+    constructor(frame, on, opts) {
       this.f = frame; this.on = on || {}; this.info = {}; this.ready = false; this.error = null; this.id = null; this._hs = 0;
+      this.via = (opts && opts.via) || null;
+      this.origin = this.via ? new URL(this.via).origin : L.EMBED_ORIGIN; // やり取りの相手（中継のページ、または埋め込みそのもの）
       this._msg = e => this._onMsg(e);
       G.addEventListener('message', this._msg);
     }
     load(id) {
       this.id = id; this.info = {}; this.ready = false; this.error = null;
       const o = G.location && /^https?:/.test(G.location.origin || '') ? '&origin=' + encodeURIComponent(G.location.origin) : '';
-      this.f.src = L.EMBED_ORIGIN + '/embed/' + id + '?enablejsapi=1&playsinline=1&rel=0' + o;
+      this.f.src = this.via ? this.via + '?v=' + id : L.EMBED_ORIGIN + '/embed/' + id + '?enablejsapi=1&playsinline=1&rel=0' + o;
       // プレーヤーの準備ができるまで、「状態を知らせて」と呼びかけ続ける（読み込みの完了と前後するため）
       clearInterval(this._hs); let n = 0;
       this._hs = setInterval(() => {
@@ -81,7 +86,7 @@
     }
     unload() { clearInterval(this._hs); this.id = null; this.ready = false; this.info = {}; this.f.removeAttribute('src'); try { this.f.src = 'about:blank'; } catch (e) { /* 何もしない */ } }
     destroy() { this.unload(); G.removeEventListener('message', this._msg); }
-    _send(o) { try { this.f.contentWindow.postMessage(JSON.stringify(Object.assign({ id: 'cwyt', channel: 'widget' }, o)), L.EMBED_ORIGIN); } catch (e) { /* まだ読み込み中 */ } }
+    _send(o) { try { this.f.contentWindow.postMessage(JSON.stringify(Object.assign({ id: 'cwyt', channel: 'widget' }, o)), this.origin); } catch (e) { /* まだ読み込み中 */ } }
     cmd(func, args) { this._send({ event: 'command', func, args: args || [] }); }
     play() { this.cmd('playVideo'); }
     pause() { this.cmd('pauseVideo'); }
@@ -89,7 +94,7 @@
     /** 再生の速さ（1＝標準）。聴き取りは標準の速さで行う（速くした音は、コードも小節も正しく聴き取れない） */
     setRate(r) { this.cmd('setPlaybackRate', [r]); }
     _onMsg(e) {
-      if (e.origin !== L.EMBED_ORIGIN || e.source !== this.f.contentWindow) return;
+      if (e.origin !== this.origin || e.source !== this.f.contentWindow) return;
       let d = e.data;
       if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
       if (!d || typeof d !== 'object' || !d.event) return;

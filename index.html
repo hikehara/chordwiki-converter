@@ -175,7 +175,7 @@ meter{width:120px;height:10px}
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 23（2026-12-10）</span></p>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 24（2026-12-11）</span></p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。<span id="ytlead" hidden>YouTube の動画は、再生した音を聴き取って音源にします。</span>選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
@@ -637,7 +637,12 @@ if(NATIVE){
     }catch(e){console.error(e);status('取り込んだ曲を読み込めませんでした：'+(e&&e.message||e));}
   };
 }
-// ---- YouTube の動画を再生して、その音を聴き取る（部品は listen.js）。ブラウザで開いているときだけ出す
+// ---- YouTube の動画を再生して、その音を聴き取る（部品は listen.js）
+// アプリ版（iPhone・iPad）では、動画をこの画面の中で再生し、スピーカーから出た音をマイクで聴き取る（動画が終わると自動で止まる）。
+// アプリの中のページには埋め込みを直接置けないので、Web 版と同じ場所にある中継のページ（ytframe.html）を間に挟む
+const ytVia=()=>{if(!NATIVE)return null;let v=null;try{v=localStorage.getItem('cw-ytvia');}catch(e){}return v||'https://hikehara.github.io/chordwiki-converter/ytframe.html';}; // cw-ytvia：開発用（中継のページを差し替える）
+/** この画面の中のプレーヤーを、こちらで動かす取り込み方か（最初から再生し、動画が終わったら聴き取りも終える） */
+const ytAuto=mode=>mode==='tab'||(!!NATIVE&&mode==='mic');
 // 動画は保存しない。再生している音をその場で録って、選んだ音源として扱う（この画面を閉じれば消える）
 const Y={L:null,loading:null,player:null,rec:null,mode:'',timer:0,rms:0,id:null,endAt:0,hinted:false};
 const yst=m=>{q('ytst').textContent=m;};
@@ -650,12 +655,13 @@ const loadListen=()=>Y.L?Promise.resolve(Y.L):(Y.loading||(Y.loading=new Promise
 const YT_NOTE={
   tab:'「聴き取りを始める」を押すと、ブラウザが「このタブの共有」を確かめます。「タブの音声も共有する」をオンにしたまま許可してください。動画を最初から再生し、終わると自動で止まります（曲の長さだけ時間がかかります）。動画の前に広告が流れたときは、広告が終わってから「最初からやり直す」を押してください。途中で止めたり、プレーヤーの音量や再生の速さを変えたりしないでください（速く再生すると、コードも小節も正しく聴き取れません。音を出したくないときは、プレーヤーではなく、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします。どちらでも音は取り込めます）。',
   other:'上の画面で再生できない動画のときに使います。先に YouTube を別のタブで開き（下のリンク）、「聴き取りを始める」を押して、共有の画面でそのタブを選び、「タブの音声も共有する」をオンにして共有します。そのタブで動画を最初から、標準の速さ（1 倍）で再生してください。音が 8 秒止まると自動で終わります（このタブに戻って「聴き取りを終える」を押しても構いません）。広告などが入ってしまったときは、このタブで「最初からやり直す」を押してから、動画を最初から再生し直します。音を出したくないときは、上の「音を出さずに聴き取る」を使うか、パソコン本体を消音にします（動画の側の音量は下げないでください）。',
+  app:'「聴き取りを始める」を押すと、動画を最初から再生し、スピーカーから出た音をマイクで聴き取ります（初回は、マイクの使用を許可してください）。動画が終わると自動で止まります（曲の長さだけ時間がかかります）。イヤホンは外し、まわりを静かにして、音量は大きめにしてください。途中で止めたり、再生の速さを変えたり、ほかのアプリに切り替えたりしないでください。動画の前に広告が流れたときは、広告が終わってから「最初からやり直す」を押してください。マイクで聴き取った音では、コードの聴き取りは粗くなります。きれいに取り込みたいとき・音を出せないときは、iPhone・iPad の「画面収録」で動画を録り、「閉じる」を押してから「動画を選ぶ」でその動画を選んでください（音量を下げても、イヤホンをつないでいても録れます）。',
   mic:'「聴き取りを始める」を押してマイクを許可し、動画を標準の速さ（1 倍）で再生してスピーカーから音を出してください（別の機器で再生しても構いません。イヤホンでは聴き取れません。速く再生すると、コードも小節も正しく聴き取れません）。曲が終わったら「聴き取りを終える」を押します。まわりを静かにして、音量は大きめにしてください。曲の頭から録り直すときは「最初からやり直す」を押します。マイクで聴き取るときは、音を出す必要があります。音を出せないときは、iPhone・iPad の「画面収録」で動画を録り、「閉じる」を押してから「動画を選ぶ」でその動画を選んでください（音量を下げても、イヤホンをつないでいても録れます）。パソコンの Chrome・Edge なら、音を出さずにそのまま取り込めます。'
 };
 function ytNote(){
-  const el=q('ytnote'),m=q('ytm').value;el.textContent=YT_NOTE[m]||'このブラウザでは、音を取り込めません。';
+  const el=q('ytnote'),m=q('ytm').value;el.textContent=YT_NOTE[NATIVE&&m==='mic'?'app':m]||(NATIVE?'この端末では、音を取り込めません。':'このブラウザでは、音を取り込めません。');
   q('ytqrow').hidden=!(m==='tab'||m==='other'); // 音を出さずに取り込めるのは、タブの音のときだけ
-  if(Y.id){const a=document.createElement('a');a.href='https://www.youtube.com/watch?v='+Y.id;a.target='_blank';a.rel='noopener noreferrer';a.textContent='YouTube で開く（別のタブ）';el.append(' ',a);}
+  if(Y.id){const a=document.createElement('a');a.href='https://www.youtube.com/watch?v='+Y.id;a.target='_blank';a.rel='noopener noreferrer';a.textContent=NATIVE?'YouTube で開く':'YouTube で開く（別のタブ）';el.append(' ',a);}
 }
 function ytButtons(listening){
   q('ytgo').hidden=listening;q('ytstop').hidden=!listening;q('ytredo').hidden=!listening;q('ytlv').hidden=!listening;q('ytm').disabled=listening;q('ytq').disabled=listening;
@@ -672,18 +678,19 @@ async function ytOpen(){
     error:code=>{
       // 100：動画がない／101・150：埋め込みでの再生が許可されていない
       const sel=q('ytm');
-      if(Y.rec&&Y.mode==='tab'){ytEnd(false);}
+      if(Y.rec&&ytAuto(Y.mode)){ytEnd(false);}
+      if(NATIVE){yst(code===100?'この動画は見つかりませんでした（URL を確かめてください）':code===153?'動画のプレーヤーを開けませんでした（ネットワークにつながっているかを確かめて、もう一度お試しください）':'この動画は、アプリの中では再生できません（投稿者の設定）。「画面収録」で動画を録り、「閉じる」を押してから「動画を選ぶ」でその動画を選んでください');return;}
       if([...sel.options].some(o=>o.value==='other')){sel.value='other';ytNote();yst(code===100?'この動画は見つかりませんでした（URL を確かめてください）':'この動画は、このページの中では再生できません（投稿者の設定）。別のタブで再生して聴き取る方法に切り替えました');}
       else yst(code===100?'この動画は見つかりませんでした（URL を確かめてください）':'この動画は、このページの中では再生できません（投稿者の設定）。下のリンクから YouTube で開いて再生してください');
     },
-    state:st=>{if(Y.rec&&Y.mode==='tab'&&st===L.STATE.ENDED&&!Y.endAt)Y.endAt=performance.now()+700;} // 最後の音が届くのを少し待って終える
-  });
+    state:st=>{if(Y.rec&&ytAuto(Y.mode)&&st===L.STATE.ENDED&&!Y.endAt)Y.endAt=performance.now()+(Y.mode==='mic'?1500:700);} // 最後の音が届くのを少し待って終える
+  },NATIVE?{via:ytVia()}:null);
   Y.player.load(id);
   const sup=L.support(),sel=q('ytm');sel.textContent='';
   const add=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o);};
   if(sup.audio&&sup.tab){add('tab','このページで再生して、タブの音を取り込む（パソコンの Chrome・Edge）');add('other','別のタブで再生して、その音を取り込む（パソコンの Chrome・Edge）');}
   if(sup.audio&&sup.mic)add('mic','マイクで聴き取る（スピーカーから出した音）');
-  ytNote();ytButtons(false);yst(sel.options.length?'':'このブラウザでは、音を取り込めません');
+  ytNote();ytButtons(false);yst(sel.options.length?'':NATIVE?'この端末では、音を取り込めません':'このブラウザでは、音を取り込めません');
   q('ytbox').hidden=false;
   try{q('ytbox').scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}
 }
@@ -717,7 +724,7 @@ async function ytStart(){
   Y.rec=rec;Y.mode=mode;Y.rms=0;Y.endAt=0;Y.hinted=false;Y.rateAt=0;Y.holdUntil=0;
   // ブラウザの「共有を停止」を押したとき：そこまでの音で終える
   stream.getAudioTracks()[0].addEventListener('ended',()=>{if(Y.rec===rec&&!Y.endAt)Y.endAt=performance.now();});
-  if(mode==='tab')ytPlay();
+  if(ytAuto(mode))ytPlay();
   ytButtons(true);
   const t0=performance.now();
   Y.timer=setInterval(()=>{
@@ -728,7 +735,7 @@ async function ytStart(){
     // ページの中のプレーヤーの速さが標準でないとき（歯車のメニューで変えたとき）：標準に戻し、そこまでの音は捨てて録り直す
     if(mode!=='other'&&info.playerState===L.STATE.PLAYING&&typeof info.playbackRate==='number'&&Math.abs(info.playbackRate-1)>0.01&&now-(Y.rateAt||0)>2000){
       Y.rateAt=now;rec.reset();Y.endAt=0;
-      if(mode==='tab')ytPlay();else{Y.player.setRate(1);Y.player.seek(0);}
+      if(ytAuto(mode))ytPlay();else{Y.player.setRate(1);Y.player.seek(0);}
       Y.holdUntil=now+6000;yst('再生の速さを標準（1 倍）に戻して、最初から聴き取り直します（速く再生すると、コードも小節も正しく聴き取れません）');return;
     }
     if(Y.holdUntil&&now<Y.holdUntil)return; // 上の知らせを、しばらく出したままにする
@@ -736,7 +743,8 @@ async function ytStart(){
     if(mode!=='mic'&&rec.soundSeconds>=5&&rec.silentSeconds>=8){ytEnd(true);return;}
     const sound=rec.first>=0;
     let m=sound||mode==='mic'?'聴き取っています… '+FW.mmss(mode==='mic'?rec.seconds:rec.soundSeconds+rec.silentSeconds):'音が鳴るのを待っています…';
-    if(mode==='tab'&&sound&&info.duration>0)m+=' / '+FW.mmss(info.duration);
+    if(ytAuto(mode)&&sound&&info.duration>0)m+=' / '+FW.mmss(info.duration);
+    if(mode==='mic'&&ytAuto(mode)&&now-t0>6000&&!Y.endAt&&[L.STATE.PLAYING,L.STATE.BUFFERING,L.STATE.ENDED].indexOf(info.playerState)<0)m+='（動画が始まらないときは、プレーヤーの再生ボタンを押してください）';
     if(mode==='tab'&&!sound&&now-t0>6000)m='音が鳴るのを待っています…（動画が始まらないときは、プレーヤーの再生ボタンを押してください。音量がゼロでは聴き取れません）';
     if(mode==='other'&&!sound)m='音が鳴るのを待っています…（共有したタブで、動画を最初から再生してください）';
     yst(m);
@@ -749,7 +757,7 @@ function ytPlay(){const p=Y.player;p.cmd('unMute');p.cmd('setVolume',[100]);p.se
 function ytRedo(){
   if(!Y.rec)return;
   Y.rec.reset();Y.endAt=0;
-  if(Y.mode==='tab')ytPlay();
+  if(ytAuto(Y.mode))ytPlay();
   yst('最初から聴き取り直します…');
 }
 /** 聴き取りを終える。keep：録った音を音源として使う（false なら捨てる） */
@@ -757,7 +765,7 @@ function ytEnd(keep){
   const rec=Y.rec,L=Y.L;
   if(!rec)return;
   Y.rec=null;clearInterval(Y.timer);rec.stop();
-  if(Y.player&&Y.mode==='tab')Y.player.pause();
+  if(Y.player&&ytAuto(Y.mode))Y.player.pause();
   ytButtons(false);
   if(!keep){yst('');return;}
   const info=Y.player?Y.player.info:{},song=info.title?L.songOf(info.title,info.author):null;
@@ -777,7 +785,7 @@ function ytClose(){
   if(Y.player)Y.player.unload();
   Y.id=null;q('ytbox').hidden=true;yst('');
 }
-if(!NATIVE){
+{ // Web 版でもアプリ版でも出す（アプリ版は、版 24 から）
   q('fytrow').hidden=false;q('ytlead').hidden=false;q('ytnote2').hidden=false;q('fvidrow').hidden=false;q('vidnote').hidden=false;
   loadListen().catch(()=>{}); // 先に読み込んでおく（ボタンを押してから待たせない）
   q('fyt').addEventListener('click',ytOpen);
