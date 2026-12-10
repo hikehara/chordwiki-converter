@@ -6,6 +6,8 @@ r = json.load(open(sys.argv[1], encoding="utf-8"))
 checks = [
     ("ページが開く（版の表示）", r.get("version", "").startswith("版 ")),
     ("「ミュージックから選ぶ」が出る", r.get("musicButton") is True),
+    ("YouTube の URL の欄と「動画を選ぶ」が出る", r.get("ytRow") is True and r.get("vidRow") is True),
+    ("YouTube の動画を開く（マイクで聴き取る・中継のページ経由）", "mic" in r.get("ytModes", "") and "/ytframe.html?v=jNQXAC9IVRw" in r.get("ytSrc", "") and r.get("ytClosed") is True),
     ("テキストの変換", r.get("textOut") == "[C]まだ見ぬ街の[G]地図をひらいて\n"),
     ("アプリから渡した音源を読み込む", "selftest.wav" in r.get("musicName", "")),
     ("音源で譜割り", r.get("audio", "").startswith("できました")),

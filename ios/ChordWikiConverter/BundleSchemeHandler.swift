@@ -10,7 +10,7 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
 
     /// アプリに入れてよいファイル（リポジトリ直下のうち、変換ツールが使うもの）
     private static let rootFiles: Set<String> = [
-        "index.html", "fuwari.js", "sheet.js", "manifest.json",
+        "index.html", "fuwari.js", "sheet.js", "listen.js", "manifest.json",
         "icon-192.png", "icon-512.png", "apple-touch-icon.png",
     ]
     private static let mime: [String: String] = [

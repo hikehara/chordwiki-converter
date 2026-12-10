@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>YouTube の動画（中継）</title>
+<style>html,body{margin:0;height:100%;background:#000}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
+</head>
+<body>
+<iframe id="p" title="YouTube の動画" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<script>
+// ChordWiki 変換ツール：YouTube の埋め込みプレーヤーの中継
+//  iPhone・iPad アプリ版の中のページ（cwapp://app）に埋め込みを直接置くと、YouTube に「どのページからの再生か」が
+//  伝わらず、エラー 153 で再生できない。そこで、このページ（https）をアプリの画面の中に置き、ここに埋め込みを置く。
+//  このページは、親のページとプレーヤーの間のやり取り（再生の指示・状態の知らせ）を、そのまま渡すだけ。
+//  動画も音も、ここでは取り出さない（listen.js の Player の opts.via から使う）
+(function () {
+  'use strict';
+  var EMBED = 'https://www.youtube-nocookie.com', f = document.getElementById('p');
+  var id = new URLSearchParams(location.search).get('v') || '';
+  if (window.parent === window || !/^[A-Za-z0-9_-]{11}$/.test(id)) return; // 単独で開いたとき・ID が読めないときは何もしない
+  f.src = EMBED + '/embed/' + id + '?enablejsapi=1&playsinline=1&rel=0&origin=' + encodeURIComponent(location.origin);
+  window.addEventListener('message', function (e) {
+    if (e.source === f.contentWindow && e.origin === EMBED) window.parent.postMessage(e.data, '*'); // プレーヤー → 親
+    else if (e.source === window.parent && typeof e.data === 'string' && e.data.length < 4096) { // 親 → プレーヤー
+      try { f.contentWindow.postMessage(e.data, EMBED); } catch (x) { /* まだ読み込み中 */ }
+    }
+  });
+})();
+</script>
+</body>
+</html>
