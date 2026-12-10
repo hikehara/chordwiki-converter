@@ -67,7 +67,9 @@ textarea.sheet.filled{height:min(60vh,520px)}
 .fn.ok{color:var(--fg)}
 select{width:100%;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
 progress{width:140px;height:8px}
-audio{width:100%}
+audio{width:100%;display:block}
+/* 再生バーは、小節の表をスクロールしても画面の上に残す（その場で止められるように） */
+.player{position:sticky;top:env(safe-area-inset-top,0px);z-index:2;background:var(--bg);padding:6px 0;border-bottom:1px solid var(--line)}
 .grid{display:grid;gap:4px}
 .row{display:grid;gap:4px}
 .plabel{font-size:12px;color:var(--muted);margin:8px 0 0;font-variant-numeric:tabular-nums}
@@ -101,7 +103,7 @@ audio{width:100%}
 </head>
 <body>
 <main>
-<header><h1>ChordWiki 変換ツール</h1><p class="ver" id="ver">版 12（2026-12-10）</p>
+<header><h1>ChordWiki 変換ツール</h1><p class="ver" id="ver">版 13（2026-12-10）</p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section aria-labelledby="h1s">
@@ -149,8 +151,8 @@ audio{width:100%}
 <section aria-labelledby="h4s">
 <h2 id="h4s">4. ChordWiki 用の出力</h2>
 <div class="f" id="prev" hidden>
-<span class="lab">確認：再生すると今の行と小節が光ります。小節をタップするとそこから再生します。点線は譜面になく音源から推定した小節です。</span>
-<audio id="au" controls preload="metadata"></audio>
+<span class="lab">確認：再生すると今の行と小節が光ります。小節をタップするとそこから再生し、光っている小節をもう一度タップすると止まります。点線は譜面になく音源から推定した小節です。</span>
+<div class="player"><audio id="au" controls preload="metadata"></audio></div>
 <div class="grid" id="grid"></div>
 </div>
 <div class="f"><label for="out">ChordWiki に貼り付ける譜面</label><textarea id="out" spellcheck="false"></textarea></div>
@@ -230,7 +232,7 @@ function makePlayer(prevId,audioId,gridId){
     if(i===nowIdx)return;
     if(cells[nowIdx])cells[nowIdx].classList.remove('now');
     nowIdx=i;
-    if(cells[i]){cells[i].classList.add('now');const r=cells[i].getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)cells[i].scrollIntoView({block:'center',behavior:'smooth'});}
+    if(cells[i]){cells[i].classList.add('now');const r=cells[i].getBoundingClientRect(),top=au.parentNode.getBoundingClientRect().bottom;if(r.top<Math.max(0,top)||r.bottom>innerHeight)cells[i].scrollIntoView({block:'center',behavior:'smooth'});}
     const ln=lineOf[i]||null;
     if(ln!==nowLine){if(nowLine)nowLine.classList.remove('now');if(ln)ln.classList.add('now');nowLine=ln;}
   }
@@ -248,7 +250,8 @@ function makePlayer(prevId,audioId,gridId){
     if(b.weak&&sg){const sp=document.createElement('span');sp.className='sg';sp.textContent=sg;c.appendChild(sp);}
     c.title=FW.mmss(b.start)+(sg?'　候補：'+sg:'');
     c.setAttribute('aria-label',`${bi+1}小節目 ${ch.textContent}`+(b.weak?' 要確認':'')+(b.est?' 音源から推定':'')+(sg?' 候補 '+sg:''));
-    c.addEventListener('click',()=>{au.currentTime=b.start;au.play().catch(()=>{});mark(bi);});
+    // タップ：その小節から再生。再生中に、いま光っている小節をタップしたら止める
+    c.addEventListener('click',()=>{if(!au.paused&&bi===nowIdx){au.pause();return;}au.currentTime=b.start;au.play().catch(()=>{});mark(bi);});
     cells[bi]=c;return c;
   }
   function rows(r,list,per,parent){for(let i=0;i<list.length;i+=per){const row=document.createElement('div');row.className='row';row.style.gridTemplateColumns=`repeat(${per},minmax(0,1fr))`;list.slice(i,i+per).forEach(bi=>row.appendChild(cell(r,bi)));parent.appendChild(row);}}
