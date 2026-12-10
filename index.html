@@ -175,7 +175,7 @@ meter{width:120px;height:10px}
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 24（2026-12-11）</span></p>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 25（2026-12-11）</span></p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。<span id="ytlead" hidden>YouTube の動画は、再生した音を聴き取って音源にします。</span>選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
@@ -623,6 +623,7 @@ if(NATIVE){
       if(ev.ok)w.ok((ev.tokens||[]).map(k=>({t:k[0],s:k[1],e:k[2]})));else w.ng(new UserError(ev.error||'歌詞を書き起こせませんでした'));
       return;
     }
+    if(ev&&ev.type==='audioOut'){if(AOUT.wait)AOUT.wait(ev);return;}
     if(!ev||ev.type!=='music')return;
     if(ev.state==='loading'){status('「'+ev.name+'」を取り込んでいます…');return;}
     if(!ev.ok){status(ev.cancelled?'':(ev.error||'曲を取り込めませんでした'));return;}
@@ -644,7 +645,18 @@ const ytVia=()=>{if(!NATIVE)return null;let v=null;try{v=localStorage.getItem('c
 /** この画面の中のプレーヤーを、こちらで動かす取り込み方か（最初から再生し、動画が終わったら聴き取りも終える） */
 const ytAuto=mode=>mode==='tab'||(!!NATIVE&&mode==='mic');
 // 動画は保存しない。再生している音をその場で録って、選んだ音源として扱う（この画面を閉じれば消える）
-const Y={L:null,loading:null,player:null,rec:null,mode:'',timer:0,rms:0,id:null,endAt:0,hinted:false};
+const Y={L:null,loading:null,player:null,rec:null,mode:'',timer:0,rms:0,id:null,endAt:0,hinted:false,outAsk:false,outWarned:false};
+// アプリ版：マイクで聴き取る前に、音の出口と本体の音量をアプリ側に聞く（音量が小さいと、動画の音がマイクにほとんど届かない）
+const AOUT={wait:null};
+function cwAudioOut(){return new Promise(res=>{const t=setTimeout(()=>{AOUT.wait=null;res(null);},800);AOUT.wait=v=>{clearTimeout(t);AOUT.wait=null;res(v);};NATIVE.postMessage({type:'audioOut'});});}
+/** 聴き取りを始める前に知らせること（なければ空）。知らせるのは、開いた動画ごとに 1 回だけで、もう一度押せばそのまま始める */
+const ytOutWarn=o=>{
+  if(!o)return '';
+  const ports=o.ports||[];
+  if(ports.length&&!ports.includes('Speaker'))return '音の出口が、本体のスピーカーではないようです（イヤホン・ヘッドホンでは聴き取れません）。外してから、もう一度「聴き取りを始める」を押してください（外付けのスピーカーにつないでいるときは、そのままもう一度押します）';
+  if(typeof o.volume==='number'&&o.volume<0.5)return '音量が小さいようです（いま '+Math.round(o.volume*100)+'%）。小さいと、動画の音がマイクに届きません。本体の音量ボタンで半分より大きくしてから、もう一度「聴き取りを始める」を押してください（このまま始めるときも、もう一度押します）';
+  return '';
+};
 const yst=m=>{q('ytst').textContent=m;};
 const loadListen=()=>Y.L?Promise.resolve(Y.L):(Y.loading||(Y.loading=new Promise((ok,ng)=>{
   const s=document.createElement('script');s.src='listen.js';
@@ -673,7 +685,7 @@ async function ytOpen(){
   try{L=await loadListen();}catch(e){status(errText(e));return;}
   const id=L.videoId(q('yturl').value);
   if(!id){status('YouTube の URL を読み取れませんでした（https://www.youtube.com/watch?v=… や https://youtu.be/… の形で貼り付けてください）');q('yturl').focus();return;}
-  Y.id=id;status('');
+  Y.id=id;Y.outWarned=false;status('');
   if(!Y.player)Y.player=new L.Player(q('ytf'),{
     error:code=>{
       // 100：動画がない／101・150：埋め込みでの再生が許可されていない
@@ -696,7 +708,13 @@ async function ytOpen(){
 }
 async function ytStart(){
   const L=Y.L,mode=q('ytm').value;
-  if(!L||Y.rec||!mode)return;
+  if(!L||Y.rec||!mode||Y.outAsk)return;
+  if(NATIVE&&mode==='mic'&&!Y.outWarned){
+    Y.outAsk=true;let o=null;try{o=await cwAudioOut();}finally{Y.outAsk=false;}
+    const w=ytOutWarn(o);
+    if(w){Y.outWarned=true;yst(w);return;}
+    if(Y.rec)return;
+  }
   // マイクは、無音の区間がない（まわりの音が入る）ので、前後は外さず、終わりも手で決める
   const rec=new L.Recorder({threshold:mode==='mic'?3e-5:5e-4,maxSec:900,onLevel:rms=>{Y.rms=rms;},onLimit:()=>{if(!Y.endAt)Y.endAt=performance.now();}});
   try{rec.prepare();}catch(e){yst(e.message||String(e));return;}

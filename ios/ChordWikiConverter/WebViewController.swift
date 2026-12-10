@@ -1,3 +1,4 @@
+import AVFoundation
 import MediaPlayer
 import UIKit
 import WebKit
@@ -56,6 +57,12 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             stt(msg)
         case "copy":
             UIPasteboard.general.string = msg["text"] as? String ?? ""
+        case "audioOut": // 音の出口と本体の音量（マイクで聴き取る前に、音量が小さすぎないかをページが確かめる）
+            let session = AVAudioSession.sharedInstance()
+            // 有効にしておかないと、音量の値が古いままになることがある。ほかの音（ページの中の動画）は止めない設定にする
+            try? session.setCategory(.ambient, options: .mixWithOthers)
+            try? session.setActive(true)
+            send(["type": "audioOut", "volume": Double(session.outputVolume), "ports": session.currentRoute.outputs.map { $0.portType.rawValue }])
         case "share":
             share(name: msg["name"] as? String ?? "ChordWiki.txt", text: msg["text"] as? String ?? "")
         #if DEBUG

@@ -8,6 +8,7 @@ checks = [
     ("「ミュージックから選ぶ」が出る", r.get("musicButton") is True),
     ("YouTube の URL の欄と「動画を選ぶ」が出る", r.get("ytRow") is True and r.get("vidRow") is True),
     ("YouTube の動画を開く（マイクで聴き取る・中継のページ経由）", "mic" in r.get("ytModes", "") and "/ytframe.html?v=jNQXAC9IVRw" in r.get("ytSrc", "") and r.get("ytClosed") is True),
+    ("音の出口と音量をアプリが答える（音量が小さいときの知らせに使う）", isinstance(r.get("outInfo"), dict) and isinstance(r["outInfo"].get("volume"), (int, float)) and 0 <= r["outInfo"]["volume"] <= 1),
     ("テキストの変換", r.get("textOut") == "[C]まだ見ぬ街の[G]地図をひらいて\n"),
     ("アプリから渡した音源を読み込む", "selftest.wav" in r.get("musicName", "")),
     ("音源で譜割り", r.get("audio", "").startswith("できました")),

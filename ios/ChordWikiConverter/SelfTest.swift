@@ -44,6 +44,14 @@ extension WebViewController {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-cwProbe"), i + 1 < args.count else { print("CWPROBE {\"error\":\"no script\"}"); exit(1) }
         let script = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? args[i + 1]
+        if args.contains("-cwProbeAudio") { // 音の出口と音量を 2 秒ごとに書き出す（マイクで聴き取るときの確認用）
+            Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+                let s = AVAudioSession.sharedInstance()
+                let outs = s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
+                let ins = s.currentRoute.inputs.map { $0.portType.rawValue }.joined(separator: ",")
+                print("CWSELFTEST-PROGRESS audio cat=\(s.category.rawValue) mode=\(s.mode.rawValue) out=\(outs) in=\(ins) vol=\(s.outputVolume) other=\(s.isOtherAudioPlaying)"); fflush(stdout)
+            }
+        }
         webView_callAsync(script, arguments: [:]) { result in
             switch result {
             case .success(let value): print("CWPROBE " + ((value as? String) ?? String(describing: value)))
@@ -230,6 +238,11 @@ extension WebViewController {
       for (let i = 0; i < 80 && $('ytbox').hidden; i++) await sleep(100);
       out.ytModes = [...$('ytm').options].map(o => o.value).join(','); out.ytSrc = $('ytf').getAttribute('src') || '';
       $('ytx').click(); out.ytClosed = $('ytbox').hidden; $('yturl').value = '';
+      // 音の出口と音量を、アプリ側が答えること（音量が小さいときの知らせに使う）
+      // （ページの中の関数は外から呼べないので、アプリからの知らせを横から見る）
+      { const orig = window.cwNativeEvent;
+        const o = await new Promise(res => { const t = setTimeout(() => res(null), 3000); window.cwNativeEvent = ev => { if (ev && ev.type === 'audioOut') { clearTimeout(t); res(ev); } return orig(ev); }; window.webkit.messageHandlers.cwNative.postMessage({ type: 'audioOut' }); });
+        window.cwNativeEvent = orig; out.outInfo = o ? { volume: o.volume, ports: (o.ports || []).join(',') } : null; }
       // 1) テキスト
       $('sheet').value = 'C           G\nまだ見ぬ街の地図をひらいて';
       out.text = await convert(20000); out.textOut = $('out').value;
