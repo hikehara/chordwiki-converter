@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ChordWiki 変換ツール</title>
+<title>ChordWiki 変換ツール（Web 版・HTML）</title>
 <meta name="description" content="テキスト・PDF・スクショ・音源から、ChordWiki の書式（[C]歌詞）の譜面を作るツール">
 <meta name="theme-color" content="#f1f4fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="ChordWiki変換">
+<meta name="apple-mobile-web-app-title" content="ChordWiki Web">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="manifest" href="manifest.json">
@@ -53,7 +53,10 @@ main{max-width:880px;margin:0 auto;display:grid;gap:16px}
 .hero>*{position:relative;z-index:1}
 h1{font:700 25px/1.25 var(--disp);margin:0;text-wrap:balance;letter-spacing:.02em;text-shadow:0 1px 0 rgba(5,10,40,.45)}
 h1 .wm{font:800 27px/1 var(--latin);letter-spacing:-.01em;margin-right:.15em}
-.ver{display:inline-block;margin:8px 0 0;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;color:#ffe08a;background:rgba(255,255,255,.14);font-variant-numeric:tabular-nums}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
+/* どちらの版か（Web 版＝HTML か、iPhone・iPad 用のアプリか）を、金色のしるしで示す */
+.ver.ed{color:#0b1d51;background:#ffd166}
+.ver{display:inline-block;margin:0;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;color:#ffe08a;background:rgba(255,255,255,.14);font-variant-numeric:tabular-nums}
 .lead{color:rgba(255,255,255,.94);margin:8px 0 0;font-size:13px;max-width:62ch}
 .meta{display:grid;grid-template-columns:2fr 2fr 1fr 1fr;gap:10px}
 @media(max-width:560px){.meta{grid-template-columns:1fr 1fr}}
@@ -159,7 +162,7 @@ audio{width:100%;display:block}
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="ver" id="ver">版 16（2026-12-10）</p>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 17（2026-12-10）</span></p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
@@ -542,6 +545,7 @@ picked('fdoc',setDocs);picked('fimg',setImgs);picked('faud',fs=>setAudio(fs[0]))
 const NATIVE=(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.cwNative)||null;
 const STT=new Map(); // 歌詞の書き起こし（アプリ側に頼んで、返事を待っているもの）
 if(NATIVE){
+  q('ed').textContent='iPhone・iPad アプリ版';document.title='ChordWiki 変換ツール（アプリ版）';
   q('fmusrow').hidden=false;q('musnote').hidden=false;q('lgrow').hidden=false;q('sttnote').hidden=false;q('lyrnote').hidden=false;
   HINT.faud=q('faudn').textContent='未選択（m4a・mp3・wav。加えると譜割りを整えます。音源だけなら、コードと歌詞を聴き取ります）';
   q('fmus').addEventListener('click',()=>{status('ミュージックの曲を選んでください…');NATIVE.postMessage({type:'pickMusic'});});

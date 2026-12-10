@@ -1,6 +1,6 @@
 {
-  "name": "ChordWiki 変換ツール",
-  "short_name": "ChordWiki変換",
+  "name": "ChordWiki 変換ツール（Web 版）",
+  "short_name": "ChordWiki Web",
   "description": "テキスト・PDF・スクショ・音源から、ChordWiki の書式（[C]歌詞）の譜面を作るツール",
   "lang": "ja",
   "start_url": "./",

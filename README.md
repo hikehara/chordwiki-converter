@@ -136,6 +136,8 @@ Web 版は、iPhone のミュージックアプリの曲を直接は読めませ
 
 ## iPhoneのホーム画面に追加する
 
+Web 版（HTML）とアプリを見分けられるよう、Web 版は、画面の見出しに「Web 版（HTML）」、ページの題名に「（Web 版・HTML）」、ホーム画面の名前に「ChordWiki Web」と出ます。アプリは「iPhone・iPad アプリ版」と出て、ホーム画面の名前は「ChordWiki変換」です。
+
 1. Safariで https://hikehara.github.io/chordwiki-converter/ を開く
 2. 共有ボタン →「ホーム画面に追加」
 
