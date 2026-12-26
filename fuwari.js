@@ -168,8 +168,21 @@
       const textAll = lead + segs.map(s => s.text).join('');
       const rp = /[(（]?\s*[x×X✕]\s*(\d)\s*[)）]?\s*$/.exec(norm(textAll).trim());
       const chordOnly = !norm(textAll).replace(/[(（]?\s*[x×X✕]\s*\d\s*[)）]?\s*$/, '').replace(/[\s|｜\/%\-]/g, '');
-      lines.push({ kind: chordOnly ? 'chords' : 'lyric', lead, segs, rep: chordOnly && rp ? +rp[1] : 1, time: pt });
+      lines.push({ kind: chordOnly ? 'chords' : 'lyric', lead, segs, rep: chordOnly && rp ? +rp[1] : 1, time: pt, barRow: chordOnly && /[|｜]/.test(line) });
       pt = null;
+    }
+    // 歌詞の上に添えた小節の行（このツールの出力。FW.toChordWikiSheet の bars='row'）は、すぐ下の歌詞行と同じコードを
+    // もう一度書いたものなので、読み直すときは外す（外さないと、コードが 2 回ずつあることになる）。
+    // 見分け方：小節線のあるコードだけの行が、空行をはさまずに歌詞行のすぐ上にあり、コードの並びが歌詞行と同じ
+    // （同じコードが続くところは 1 つに数える。小節の行は、小節をまたいで続くコードを小節ごとに書くため）
+    const chordRun = (ls) => { const o = []; for (const l of ls) for (const g of l.segs) if (g.chord && o[o.length - 1] !== g.chord) o.push(g.chord); return o; };
+    for (let i = lines.length - 1; i > 0; i--) {
+      const ln = lines[i];
+      if (ln.kind !== 'lyric' || !ln.segs.some(g => g.chord)) continue;
+      let j = i; while (j > 0 && lines[j - 1].kind === 'chords' && lines[j - 1].barRow && lines[j - 1].rep === 1) j--;
+      if (j === i) continue;
+      const rowSeq = chordRun(lines.slice(j, i)), own = chordRun([ln]);
+      if (rowSeq.length === own.length && rowSeq.every((c, x) => c === own[x])) { lines.splice(j, i - j); i = j; }
     }
     // 割り付け用：歌詞行・コード行を 1 ブロックずつ。補う枠を置ける位置（段落の頭・最初・最後）
     const blocks = [], gaps = [0];
@@ -1346,17 +1359,22 @@
   /**
    * 歌詞つきの譜面を、音源で譜割りした結果と合わせて出力する。
    * ChordWiki に貼ってそのまま使える譜面だけを書く（時刻・小節番号・BPM・要確認の一覧は書かない）
-   *  - 歌詞行：譜面のまま（[?] は音から推定したコードに置き換える）。bars='inline' なら小節の頭に「|」を入れる
+   *  - 歌詞行：譜面のまま（[?] は音から推定したコードに置き換える）。opts.bars で、歌のあるところの譜割りの書き方を選ぶ
+   *      row     ：歌詞行のすぐ上に、その行のコードを小節に割った行を置く（| [C] - - - | [G] - - - |）。歌詞の中のコードも残す
+   *      rowonly ：同じ行を置き、歌詞の中のコードは書かない（コードは上の行だけ）
+   *      inline  ：歌詞の中の、小節の頭に来るコードの前に「|」を入れる
+   *      none    ：何も足さない（opts.bars を渡さないときの既定。画面の既定は row）
    *  - コードだけの行（イントロなど）：続く行をまとめ、音源から割った小節で書く（×2 は展開）
    *  - 譜面にない演奏（イントロ・間奏・アウトロ）：短い見出しと小節で差し込む
    * @param {object} res FW.align の結果
    * @param {object} sheet FW.parseSheet の結果
-   * @param {{perLine?:number, bars?:'none'|'inline', barWidth?:'none'|'half'|'beat'}} opts
-   *   barWidth：コードだけの小節の幅（renderRuns の width。既定は none＝「-」を入れない）
+   * @param {{perLine?:number, bars?:'none'|'inline'|'row'|'rowonly', barWidth?:'none'|'half'|'beat'}} opts
+   *   barWidth：小節の行（コードだけの小節と、歌詞の上の行）の幅（renderRuns の width。既定は none＝「-」を入れない）
    */
   FW.toChordWikiSheet = function (res, sheet, opts) {
     opts = opts || {};
     const per = opts.perLine || 4, bpb = res.bpb, inline = opts.bars === 'inline', width = opts.barWidth;
+    const rowAbove = opts.bars === 'row' || opts.bars === 'rowonly', rowOnly = opts.bars === 'rowonly';
     const out = [], m = sheet.meta;
     if (m.title) out.push('{title:' + m.title + '}');
     if (m.subtitle) out.push('{subtitle:' + m.subtitle + '}');
@@ -1389,15 +1407,19 @@
     const gapsBy = new Map();
     for (const g of res.gaps) { if (!gapsBy.has(g.before)) gapsBy.set(g.before, []); gapsBy.get(g.before).push(g); }
     // コードだけの行は、続くものをまとめて小節で書く
-    let group = null, after = 'start'; // after：直前に書いたもの（bars=小節、text=歌詞、section=見出し）
+    let group = null, after = 'start'; // after：直前に書いたもの（bars=小節、tied=下の歌詞行に添えた小節、text=歌詞、section=見出し）
     const flush = () => {
       if (!group) return;
       const g = group; group = null;
       const cells = barsOf(r => r.k >= 0 && res.seq[r.k].ref && g.has(res.seq[r.k].ref.line));
-      if (after === 'text') blank();
+      // 小節の行のすぐ下が、コードのない歌詞行のとき（bars='rowonly' の出力を読み直したとき）は、その歌詞行に添えた行として
+      // 譜面のとおりに詰めて書く（前後に空行を足さない）。読み直しても同じ出力になるようにするため
+      const nx = sheet.lines[Math.max(...g) + 1];
+      const tied = [...g].every(li => sheet.lines[li].barRow) && !!nx && nx.kind === 'lyric' && !nx.segs.length;
+      if (after === 'text' && !(tied && !g.blankBefore)) blank();
       if (cells.length) out.push(...rows(cells));
       else g.forEach(li => out.push(sheet.lines[li].segs.map(x => '[' + (x.chord || x.raw) + ']').join(' ')));
-      after = 'bars';
+      after = tied ? 'tied' : 'bars';
     };
     const emitGaps = k => {
       const gs = gapsBy.get(k); if (!gs) return;
@@ -1426,7 +1448,7 @@
       // （見出し行・空行は k0 を持たないので、次に来るコードのある行を先読みする）
       if (nextK0[li] != null && (ln.kind === 'section' || ln.kind === 'blank' || k0 != null)) emitGaps(nextK0[li]);
       if (ln.kind === 'blank') { pendingBlank = true; return; }
-      if (ln.kind === 'chords' && k0 != null) { if (!group) group = new Set(); group.add(li); pendingBlank = false; return; }
+      if (ln.kind === 'chords' && k0 != null) { if (!group) { group = new Set(); group.blankBefore = pendingBlank; } group.add(li); pendingBlank = false; return; }
       flush();
       if (pendingBlank || after === 'bars') blank();
       pendingBlank = false;
@@ -1435,6 +1457,10 @@
       after = 'text';
       if (ln.kind === 'chords') { out.push(ln.segs.map(x => '[' + (x.chord || x.raw) + ']').join(' ')); return; }
       // 歌詞行
+      // 上に置く小節の行：この行のコードが受け持つ拍だけで小節を作る（小節の途中で次の行に移るときは、それぞれの行の分だけ）
+      const above = rowAbove && k0 != null ? barsOf(r => r.k >= 0 && res.seq[r.k].ref && res.seq[r.k].ref.line === li) : [];
+      if (above.length) out.push(...rows(above));
+      const noChord = rowOnly && above.length > 0; // コードは上の行だけに書く
       let txt = ln.lead, kk = k0 == null ? -1 : k0;
       ln.segs.forEach(x => {
         let nm = x.chord || x.raw, bar = false;
@@ -1443,7 +1469,7 @@
           bar = inline && res.seqStart[kk] >= 0 && (((res.seqStart[kk] - res.barStart) % bpb) + bpb) % bpb === 0;
           kk++;
         }
-        txt += (bar ? '|' : '') + '[' + nm + ']' + x.text;
+        txt += x.chord && noChord ? x.text : (bar ? '|' : '') + '[' + nm + ']' + x.text;
       });
       out.push(txt);
     });
