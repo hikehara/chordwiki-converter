@@ -175,7 +175,7 @@ meter{width:120px;height:10px}
 </head>
 <body>
 <main>
-<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 26（2026-12-26）</span></p>
+<header class="hero"><h1><span class="wm">ChordWiki</span>変換ツール</h1><p class="tags"><span class="ver ed" id="ed">Web 版（HTML）</span><span class="ver" id="ver">版 27（2026-12-29）</span></p>
 <p class="lead">テキスト・PDF、スクショ、音源から、ChordWiki の書式（[C]歌詞）の譜面を作ります。手元にあるものを選んで「ChordWiki に変換」を押してください。音源だけでも、コードを聴き取って譜面にします。<span id="ytlead" hidden>YouTube の動画は、再生した音を聴き取って音源にします。</span>選んだものはこの端末の中だけで処理され、どこにも送信されません。</p></header>
 
 <section class="s1" aria-labelledby="h1s">
@@ -227,10 +227,10 @@ meter{width:120px;height:10px}
 <div class="f"><label for="bp">拍子</label><select id="bp"><option value="4">4/4</option><option value="3">3/4</option></select></div>
 <div class="f"><label for="gr">コードの変わり目</label><select id="gr"><option value="half">2拍単位にそろえる</option><option value="beat">1拍単位も残す</option></select></div>
 <div class="f"><label for="bpm">テンポ（BPM）</label><input type="text" id="bpm" inputmode="decimal" placeholder="自動"></div>
-<div class="f"><label for="gd">歌詞のあるところの譜割り</label><select id="gd"><option value="row">歌詞の上に小節の行を置く（歌詞の中のコードも残す）</option><option value="rowonly">歌詞の上に小節の行を置く（コードは上の行だけ）</option><option value="inline">歌詞の中の、小節の頭に | を入れる</option><option value="none">入れない</option></select></div>
+<div class="f"><label for="gd">譜割りの書き方</label><select id="gd"><option value="score">歌詞の中に小節線とリズムを書く（[|]・[---]・[←]。ChordWiki でよく使う書き方）</option><option value="row">歌詞の上に小節の行を置く（歌詞の中のコードも残す）</option><option value="rowonly">歌詞の上に小節の行を置く（コードは上の行だけ）</option><option value="inline">歌詞の中の、小節の頭に | を入れる</option><option value="none">入れない</option></select></div>
 <div class="f"><label for="pl">1行の小節数</label><select id="pl"><option value="4">4</option><option value="2">2</option><option value="8">8</option></select></div>
-<div class="f"><label for="bw">小節の行の幅（イントロ・間奏、歌詞の上の行）</label><select id="bw"><option value="beat">広め（1 拍ごとに「-」）</option><option value="half">やや広め（2 拍ごとに「-」）</option><option value="none">詰める（「-」を入れない）</option></select></div>
-<div class="f"><label for="hd">8小節ごとの見出し（歌詞のない時刻入りのコード表）</label><select id="hd"><option value="none">なし</option><option value="bar">小節番号</option><option value="time">時刻と小節番号</option></select></div>
+<div class="f"><label for="bw">小節の行の幅（歌詞の上に小節の行を置く書き方のとき）</label><select id="bw"><option value="beat">広め（1 拍ごとに「-」）</option><option value="half">やや広め（2 拍ごとに「-」）</option><option value="none">詰める（「-」を入れない）</option></select></div>
+<div class="f"><label for="hd">8小節ごとの見出し（歌詞のない時刻入りのコード表。歌詞の上に小節の行を置く書き方のとき）</label><select id="hd"><option value="none">なし</option><option value="bar">小節番号</option><option value="time">時刻と小節番号</option></select></div>
 <div class="f" id="lgrow" hidden><label for="lg">歌詞の書き起こし（音源から歌詞や歌の位置を聴き取るとき）</label><select id="lg"><option value="ja-JP">日本語</option><option value="en-US">英語</option><option value="off">しない（コードだけ）</option></select></div>
 </div>
 </details>
@@ -839,8 +839,9 @@ q('og').addEventListener('change',()=>{try{localStorage.setItem('cw-orig',q('og'
 try{const bw=localStorage.getItem('cw-barw');if(bw&&[...q('bw').options].some(o=>o.value===bw))q('bw').value=bw;}catch(e){}
 q('bw').addEventListener('change',()=>{try{localStorage.setItem('cw-barw',q('bw').value);}catch(e){}});
 // 歌詞のあるところの譜割り（歌詞の上に小節の行を置くか）も、端末が覚える
-try{const gd=localStorage.getItem('cw-lyrbars');if(gd&&[...q('gd').options].some(o=>o.value===gd))q('gd').value=gd;}catch(e){}
-q('gd').addEventListener('change',()=>{try{localStorage.setItem('cw-lyrbars',q('gd').value);}catch(e){}});
+// 版 27 で既定を「歌詞の中に小節線とリズムを書く」に変えたので、覚えておく名前も変えた（前の版で覚えた選択は引き継がない）
+try{const gd=localStorage.getItem('cw-lyrbars2');if(gd&&[...q('gd').options].some(o=>o.value===gd))q('gd').value=gd;}catch(e){}
+q('gd').addEventListener('change',()=>{try{localStorage.setItem('cw-lyrbars2',q('gd').value);}catch(e){}});
 
 /** 選んだ材料（と、欄に貼り付けてあった譜面）を読み取って、1 つの譜面にまとめる */
 async function readSources(typed,pg){
@@ -940,6 +941,32 @@ function sttConsent(){
 }
 // 音源だけのとき：どの音源を、どの設定で聴き取ったか（同じなら聴き取り直さない）
 const genKey=()=>S.audio?[S.audio.name,S.audio.size,S.audio.lastModified,bpmOf('bpm')||'auto',q('bp').value,q('gr').value,q('pl').value,STT_OK?q('lg').value:'-'].join('|'):'';
+// 書き起こした歌詞を、どの音源・どの言語のものとして覚えているか
+const tokKey=()=>S.audio?[S.audio.name,S.audio.size,S.audio.lastModified,q('lg').value].join('|'):'';
+/**
+ * 歌詞の中に小節線を置くための、歌の時刻（文字ごと）。音源を聴いたときの書き起こしが残っていればそれを使う。
+ * なければ、アプリ版ではここで書き起こす（端末の中で数秒〜十数秒）。ブラウザ版は、書き起こしの部品を取り込み済みのときだけ
+ * 書き起こす（1 曲に数分かかるので、歌詞つきの材料を選んだだけでは、新しく取り込みを始めない）。使えなければ null
+ */
+async function lyricTokens(pg){
+  const key=tokKey();
+  if(!key||!STT_OK||q('lg').value==='off')return null;
+  if(S.tok&&S.tok.key===key)return S.tok.tokens;
+  let ready=!!NATIVE;
+  if(!ready){try{ready=localStorage.getItem('cw-stt')==='ok';}catch(e){}}
+  if(!ready)return null;
+  try{
+    status('歌の位置を聴き取っています…');
+    const m=A.pcm();let tokens;
+    if(NATIVE){pg.removeAttribute('value');tokens=await transcribe(m.x,m.sr,q('lg').value,t=>{if(t)status(t);});}
+    else tokens=await transcribeWeb(m.x,m.sr,q('lg').value,(stage,p)=>{
+      if(stage==='load'){pg.removeAttribute('value');return;}
+      pg.value=p;status('歌の位置を聴き取っています… '+Math.round(p*100)+'%（1 曲あたり数分かかります）');
+    });
+    S.tok={key,tokens};
+    return tokens;
+  }catch(e){console.error(e);return null;}
+}
 /** 音源を聴く：コードを聴き取り、歌詞も書き起こす（アプリ版は端末の機能、ブラウザ版は stt-worker.js。歌詞は、文字ごとの時刻つき） */
 async function hear(pg,bpmHint){
   // ブラウザ版は、初回に大きな部品を取り込んでよいかを確かめる（断られたら、コードだけ）
@@ -961,6 +988,7 @@ async function hear(pg,bpmHint){
       });
     }catch(e){console.error(e);why=errText(e);}
   }
+  if(lang!=='off'&&!why)S.tok={key:tokKey(),tokens}; // 小節線を歌詞のどこに置くかを決めるのに、あとでも使う
   return {an,rec,tokens,why,lang};
 }
 async function fromAudio(pg){
@@ -1148,7 +1176,7 @@ async function run(){
     }
     S.title=sheet.meta.title||'';
     const per=+q('pl').value,orig=q('og').checked;
-    let out,msg,shift=0;
+    let out,msg,shift=0,scoreNote='';
     if(!A.has()){
       out=text.trim()+'\n';P.hide();
       msg='変換しました（音源なし）。音源を加えると譜割りを整えます';
@@ -1178,7 +1206,7 @@ async function run(){
       const hasLyric=sheet.lines.some(l=>l.kind==='lyric'&&/[぀-鿿A-Za-z]/.test(l.lead+l.segs.map(x=>x.text).join('')));
       const table=!hasLyric?FW.parseChordText(text):null;
       let res;
-      if(table&&table.hasTimes){
+      if(table&&table.hasTimes&&q('gd').value!=='score'){
         // 歌詞のない、時刻入りのコード表：時刻を目安に割り付けて小節表にする
         checkFits(an,table);res=FW.align(an,table,opts);
         out=FW.toChordWiki(res,table,{perLine:per,headings:q('hd').value,barWidth:q('bw').value});
@@ -1186,12 +1214,19 @@ async function run(){
         if(cl){const ls=out.split('\n');let i=0;while(i<ls.length&&(/^\{(title|subtitle|key):/.test(ls[i])||/^\{comment:\s*(作詞|作曲|[（(]?(19|20)\d{2}\s*年)/.test(ls[i])))i++;ls.splice(i,0,...(i?[cl]:[cl,'']));out=ls.join('\n');}
         P.draw(res,per);
       }else{
-        checkFits(an,sheet);res=FW.align(an,sheet,{...opts,gaps:sheet.gaps});
-        out=FW.toChordWikiSheet(res,sheet,{perLine:per,bars:q('gd').value,barWidth:q('bw').value});
+        checkFits(an,sheet);
+        const score=q('gd').value==='score';
+        // 歌詞の中に小節線を置く書き方では、歌の時刻（文字ごと）を使って、小節線を置く文字を決める
+        let lt=null;
+        if(score&&hasLyric){const tk=await lyricTokens(pg);if(tk&&tk.length){try{lt=FW.lyricTimes(sheet,tk);}catch(e){console.error(e);}}status('譜面と音を照らし合わせています…');await new Promise(r=>setTimeout(r,0));}
+        res=FW.align(an,sheet,{...opts,gaps:sheet.gaps});
+        out=score?FW.toChordWikiScore(res,sheet,{an,times:lt&&lt.times,perLine:per})
+          :FW.toChordWikiSheet(res,sheet,{perLine:per,bars:q('gd').value,barWidth:q('bw').value});
+        scoreNote=score&&hasLyric&&!lt?'・小節線の位置は、コードの位置からの見当です（歌の書き起こしが使えると、歌に合わせて置きます）':'';
         P.drawSheet(res,FW.sheetBlocks(res,sheet).blocks,per);
       }
-      const weak=res.bars.filter(b=>b.weak).length,est=res.bars.filter(b=>b.runs.some(r=>r.gap)).length;
-      msg=`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(est?`・譜面にない部分 ${est} 小節を補完`:'')+(shift?`・譜面は半音${shift}つ低い形（カポ${shift}相当）`:'')+keyNote+(weak?`・要確認 ${weak} 小節`:'');
+      const weak=res.bars.filter(b=>b.weak).length,est=res.bars.filter(b=>b.runs.some(r=>r.gap)).length,odd=res.meter?res.meter.odd():0;
+      msg=`できました：BPM ${Math.round(res.bpm)}・${res.bars.length} 小節`+(odd?`（うち 2 拍の小節 ${odd}）`:'')+(est?`・譜面にない部分 ${est} 小節を補完`:'')+(shift?`・譜面は半音${shift}つ低い形（カポ${shift}相当）`:'')+keyNote+(weak?`・要確認 ${weak} 小節`:'')+scoreNote;
     }
     // 3) 原曲キーで出力：カポ（譜面に書いてある数。なければ音源から見つけた数）だけ半音上げる
     const up=orig?(sheet.meta.capo||shift||0):0;
@@ -1222,7 +1257,7 @@ q('clr').addEventListener('click',()=>{
   drop('fdoc',()=>setDocs([]));drop('fimg',()=>setImgs([]));drop('faud',()=>setAudio(null));
   ['ti','ar','ke','ca','ly','cm','yr','bpm','sheet','out','yturl'].forEach(i=>{q(i).value='';delete q(i).dataset.auto;});status3('');
   ytClose();
-  S.readKey=null;S.title='';S.gen=null;fitSheet();P.hide();readNote('');status('');status2('クリアしました');
+  S.readKey=null;S.title='';S.gen=null;S.tok=null;fitSheet();P.hide();readNote('');status('');status2('クリアしました');
 });
 })();
 </script>
