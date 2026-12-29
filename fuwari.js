@@ -74,9 +74,13 @@
     return { tr, bs };
   }
 
+  FW.chordTemplates = chordTemplates;
+
   // ---------------------------------------------------------------- テキストの解析
   // 作詞・作曲・年の行（{comment:作詞：A　作曲：B（2010年）}）。見出しではなく、曲の情報として扱う
   const isCredit = v => /^\s*(作詞|作曲)/.test(norm(v)) || /^\s*[（(]?\s*(19|20)\d{2}\s*年\s*[)）]?\s*$/.test(norm(v));
+  // 譜割りの記号（[|] [||] 小節線、[---] [>--] 8 分音符の並び、[←] 食い、[(2/4)] 拍子）
+  const RE_RHYTHM = /\[(\|\|?|[\-－>]+|←|\(\d+\/\d+\))\]/;
   /** コード付きテキスト（ChordWiki 形式）→ メタ情報と、時刻つきのコード列 */
   FW.parseChordText = function (text) {
     const out = { title: '', subtitle: '', key: '', credit: '', bpmHint: null, blocks: [], hasTimes: false };
@@ -137,10 +141,10 @@
         const k = dir[1].toLowerCase(), v = dir[2];
         if (k === 'title' || k === 't') meta.title = v;
         else if (k === 'subtitle' || k === 'st') meta.subtitle = v;
-        else if (k === 'key') meta.key = v;
+        else if (k === 'key') { if (!meta.key && !lines.some(l => l.kind === 'lyric' || l.kind === 'chords')) meta.key = v; else lines.push({ kind: 'other', raw: line }); } // 曲の途中の転調は、その場所に残す
         else if (k === 'comment' || k === 'c') {
           const cp = /capo\s*[:：]?\s*(\d+)|カポ\s*[:：]?\s*(\d+)/i.exec(norm(v));
-          const bp = /BPM\s*[約≒~〜]?\s*(\d+(?:\.\d+)?)/i.exec(norm(v));
+          const bp = /BPM\s*[=＝:：約≒~〜]*\s*(\d+(?:\.\d+)?)/i.exec(norm(v));
           if (cp) meta.capo = +(cp[1] || cp[2]);
           else if (bp) { if (meta.bpmHint === null) meta.bpmHint = +bp[1]; }
           else if (isCredit(v)) { if (!meta.credit) meta.credit = v; }
@@ -148,7 +152,7 @@
             // 時刻（{comment:0:09}）は、続く行を置く位置の目安にする（出力には書かない）
             const tm = /^(\d{1,2}):(\d{2})(?:\.(\d+))?$/.exec(v);
             if (tm) pt = (+tm[1]) * 60 + (+tm[2]) + (tm[3] ? +('0.' + tm[3]) : 0);
-            else if (!/^\d{1,2}:\d{2}/.test(v)) lines.push({ kind: 'section', label: v });
+            else if (!/^\d{1,2}:\d{2}/.test(v)) lines.push({ kind: 'section', label: v, raw: line });
           }
         } else lines.push({ kind: 'other', raw: line });
         continue;
@@ -164,11 +168,17 @@
       const rest = line.slice(last);
       if (segs.length) segs[segs.length - 1].text += rest; else lead += rest;
       const real = segs.filter(s => s.chord);
-      if (!real.length) { lines.push({ kind: 'lyric', lead: line, segs: [] }); continue; }
+      // 手で書いた譜割りの行（歌詞の中の [|]・[---]・[←]、または |[C]----　---- | の形）は、そのまま出力する（fixed）。
+      // コードは読んで、音源と合わせる並びに入れる（前後の行を正しい位置に置くため）
+      // |[C]----　---- | の形の行：コードと小節線のほかは、「-」（8 分音符）・〇（白玉）・空白だけで、「--」か〇が入っている
+      // （弱起で、行が小節の途中から始まるときは、小節線が先頭にない：[C]-- |[F]----　---- |）
+      const bare = line.replace(/\[[^\]]*\]/g, '');
+      const fixed = RE_RHYTHM.test(line) || (/[|｜]/.test(line) && /^[|｜\s　\-－〇○]*$/.test(bare) && (/[\-－]{2,}/.test(bare) || /[〇○]/.test(bare)));
+      if (!real.length) { lines.push({ kind: 'lyric', lead: line, segs: [], fixed, raw: line }); continue; }
       const textAll = lead + segs.map(s => s.text).join('');
       const rp = /[(（]?\s*[x×X✕]\s*(\d)\s*[)）]?\s*$/.exec(norm(textAll).trim());
       const chordOnly = !norm(textAll).replace(/[(（]?\s*[x×X✕]\s*\d\s*[)）]?\s*$/, '').replace(/[\s|｜\/%\-]/g, '');
-      lines.push({ kind: chordOnly ? 'chords' : 'lyric', lead, segs, rep: chordOnly && rp ? +rp[1] : 1, time: pt, barRow: chordOnly && /[|｜]/.test(line) });
+      lines.push({ kind: chordOnly ? 'chords' : 'lyric', lead, segs, rep: chordOnly && rp ? +rp[1] : 1, time: pt, barRow: chordOnly && /[|｜]/.test(line), fixed, raw: line });
       pt = null;
     }
     // 歌詞の上に添えた小節の行（このツールの出力。FW.toChordWikiSheet の bars='row'）は、すぐ下の歌詞行と同じコードを
@@ -179,14 +189,14 @@
     for (let i = lines.length - 1; i > 0; i--) {
       const ln = lines[i];
       if (ln.kind !== 'lyric' || !ln.segs.some(g => g.chord)) continue;
-      let j = i; while (j > 0 && lines[j - 1].kind === 'chords' && lines[j - 1].barRow && lines[j - 1].rep === 1) j--;
+      let j = i; while (j > 0 && lines[j - 1].kind === 'chords' && lines[j - 1].barRow && lines[j - 1].rep === 1 && !lines[j - 1].fixed) j--;
       if (j === i) continue;
       const rowSeq = chordRun(lines.slice(j, i)), own = chordRun([ln]);
       if (rowSeq.length === own.length && rowSeq.every((c, x) => c === own[x])) { lines.splice(j, i - j); i = j; }
     }
     // 割り付け用：歌詞行・コード行を 1 ブロックずつ。補う枠を置ける位置（段落の頭・最初・最後）
-    const blocks = [], gaps = [0];
-    let k = 0, paraStart = true, hasTimes = false;
+    const blocks = [], gaps = [];
+    let k = 0, paraStart = true, hasTimes = false, prevFixed = false, lastFixed = false;
     lines.forEach((ln, li) => {
       if (ln.kind === 'blank' || ln.kind === 'section') { paraStart = true; return; }
       if (ln.kind !== 'lyric' && ln.kind !== 'chords') return;
@@ -194,14 +204,16 @@
       for (let r = 0; r < (ln.rep || 1); r++) ln.segs.forEach((s, si) => { if (s.chord) chords.push({ name: s.chord, weight: Math.max(1, [...s.text].length), ref: { line: li, seg: si, rep: r } }); });
       if (!chords.length) return;
       // 補う枠を置ける位置：段落の頭と、コードだけの行（間奏など）の前後
-      if ((paraStart || ln.kind === 'chords') && k > 0) gaps.push(k);
+      // 手で書いた譜割りの行（fixed）は小節をすべて書いてあるはずなので、その前後には置かない
+      if ((k === 0 || paraStart || ln.kind === 'chords') && !ln.fixed && !prevFixed) gaps.push(k);
+      prevFixed = lastFixed = !!ln.fixed;
       paraStart = ln.kind === 'chords'; // コードだけの行（イントロ等）の後ろも区切り
       ln.block = blocks.length;
       blocks.push({ time: ln.time == null ? null : ln.time, chords });
       if (ln.time != null) hasTimes = true;
       k += chords.length;
     });
-    gaps.push(k);
+    if (!lastFixed) gaps.push(k);
     // timeSpread:false＝時刻は「この時刻から次の時刻までの間に置く」目安にだけ使う。譜面にない間奏などが間に入るので、
     // コードが時間の中に均等に並ぶとは見なさない
     return { meta, lines, blocks, gaps: [...new Set(gaps)], hasTimes, timeSpread: false, bpmHint: meta.bpmHint, title: meta.title, subtitle: meta.subtitle, key: meta.key };
@@ -314,6 +326,111 @@
 
   FW.downsample = downsample;
 
+  // ---------------------------------------------------------------- 拍を追う
+  /**
+   * 拍の位置を決める：前後 5 秒ぶんの立ち上がりに、拍の間隔の「くし」を当てていちばん合う位置を 1.5 秒ごとに求め、
+   * 隣どうしがなめらかにつながる並びを選ぶ（テンポは少しずつしか変わらない、と見る）。
+   * 前の拍から次の拍を 1 つずつ探す方法では、演奏が止まるところ（ブレイク）や裏拍の強いところで拍を 1 つ余分に数えたり
+   * 落としたりして、そこから先の小節がすべてずれる。長い区間で合わせれば、そこをまたいでも数え違えない
+   * @param {Float64Array} env 立ち上がりの強さ（フレームごと）
+   * @param {number} fr env のフレームレート
+   * @param {number} P0 拍の間隔の見込み（フレーム数）
+   * @returns {{theta:Float64Array, centers:Float64Array, per:Float64Array}} theta[i]：窓 i の中心（centers[i] フレーム）での拍番号（小数）。
+   *   拍は、拍番号が整数になる時刻にある。per[i]：その窓での拍の間隔（フレーム数）
+   */
+  function trackGrid(env, fr, P0) {
+    const n = env.length, hopW = 1.5 * fr, W = 5 * fr, NB = 32, DN = 15, DS = 0.004, NM = 2 * DN + 1;
+    const dl = new Float64Array(NM), per = new Float64Array(NM);
+    for (let m = 0; m < NM; m++) { dl[m] = (m - DN) * DS; per[m] = P0 * Math.exp(dl[m]); }
+    const E = t => { if (t < 0 || t >= n - 1) return 0; const i = Math.floor(t), f = t - i; return env[i] * (1 - f) + env[i + 1] * f; };
+    const nw = Math.max(1, Math.ceil(n / hopW)), S = NM * NB, muP = 3000, muF = 40;
+    const back = [];
+    let prevD = null;
+    for (let i = 0; i < nw; i++) {
+      const c = i * hopW, C = new Float64Array(S);
+      for (let m = 0; m < NM; m++) {
+        const p = per[m], kmax = Math.ceil(W / p) + 1;
+        for (let f = 0; f < NB; f++) {
+          let s = 0, ws = 0;
+          for (let k = -kmax; k <= kmax; k++) {
+            const off = (f / NB + k) * p; if (off > W || off < -W) continue;
+            const w = 0.5 + 0.5 * Math.cos(Math.PI * off / W);
+            s += w * E(c + off); ws += w;
+          }
+          C[m * NB + f] = ws ? s / ws : 0;
+        }
+      }
+      const D = new Float64Array(S), B = new Int32Array(S).fill(-1);
+      if (!prevD) { for (let s = 0; s < S; s++) { const d = dl[(s / NB) | 0]; D[s] = C[s] - 0.05 * muP * d * d; } }
+      else {
+        for (let m = 0; m < NM; m++) for (let f = 0; f < NB; f++) {
+          let best = -Infinity, bi = -1;
+          for (let m2 = Math.max(0, m - 2); m2 <= Math.min(NM - 1, m + 2); m2++) {
+            const adv = hopW / Math.sqrt(per[m] * per[m2]), dp = dl[m] - dl[m2];
+            for (let f2 = 0; f2 < NB; f2++) {
+              let pred = f2 / NB - adv; pred -= Math.floor(pred); // 前の窓の位相から見た、この窓での位相の見込み
+              let d = f / NB - pred; d -= Math.round(d);
+              if (d > 0.2 || d < -0.2) continue;
+              const v = prevD[m2 * NB + f2] - muF * d * d - muP * dp * dp;
+              if (v > best) { best = v; bi = m2 * NB + f2; }
+            }
+          }
+          D[m * NB + f] = best + C[m * NB + f]; B[m * NB + f] = bi;
+        }
+      }
+      back.push(B); prevD = D;
+    }
+    let s = 0; for (let q = 1; q < S; q++) if (prevD[q] > prevD[s]) s = q;
+    const path = new Int32Array(nw);
+    for (let i = nw - 1; i >= 0; i--) { path[i] = s; if (i > 0) s = back[i][s]; }
+    const theta = new Float64Array(nw), centers = new Float64Array(nw), pw = new Float64Array(nw);
+    for (let i = 0; i < nw; i++) {
+      const frac = -(path[i] % NB) / NB; // 中心から f/NB 拍あとに拍がある → 中心での拍番号は（整数 − f/NB）
+      centers[i] = i * hopW; pw[i] = per[(path[i] / NB) | 0];
+      theta[i] = i === 0 ? frac : frac + Math.round(theta[i - 1] + hopW / Math.sqrt(pw[i] * pw[i - 1]) - frac);
+    }
+    return { theta, centers, per: pw };
+  }
+  /** 拍番号 b（小数でもよい）の時刻（フレーム） */
+  function gridTime(g, b) {
+    const th = g.theta, c = g.centers, n = th.length;
+    if (n === 1 || b <= th[0]) return c[0] + (b - th[0]) * g.per[0];
+    if (b >= th[n - 1]) return c[n - 1] + (b - th[n - 1]) * g.per[n - 1];
+    let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (th[m] <= b) lo = m; else hi = m; }
+    return c[lo] + (c[hi] - c[lo]) * (b - th[lo]) / (th[hi] - th[lo]);
+  }
+  /** 拍の位置での立ち上がりの強さ（全体の平均に対する比）。拍が音の鳴る位置にそろっているほど大きい */
+  function beatStrength(g, env) {
+    let s = 0, n = 0;
+    for (let b = Math.ceil(g.theta[0] - 1e-9); ; b++) {
+      const f = gridTime(g, b); if (f > env.length - 2 || n > 1e5) break; if (f < 1) continue;
+      const i = Math.round(f); s += Math.max(env[i - 1], env[i], env[i + 1]); n++;
+    }
+    return n ? s / n / (meanOf(env) || 1) : 0;
+  }
+  const meanOf = a => { let s = 0; for (const v of a) s += v; return a.length ? s / a.length : 0; };
+  /**
+   * 拍を半分の速さで取っていないか（本当の拍は、その倍）を、ドラムの鳴り方から見分ける。
+   * キック（低音）とスネア（胴・高音）は、ふつう 1 拍ごとに交代する。交代が「拍と、拍の間」で起きていて（拍の間にキック・拍にスネア、またはその逆）、
+   * 拍どうしでは交代していないなら、拍の間も 1 拍である
+   * @param {object} g trackGrid の結果
+   * @param {Float64Array[]} bands 低音・胴・高音の立ち上がり（平均が 1）
+   */
+  function drumsSayDouble(g, bands, bpm) {
+    if (bpm * 2 > 190) return false;
+    const at = (e, t) => { const f = Math.round(t); let m = 0; for (let q = f - 1; q <= f + 1; q++) if (q >= 0 && q < e.length && e[q] > m) m = e[q]; return m; };
+    const b0 = Math.ceil(g.theta[0]), b1 = Math.floor(g.theta[g.theta.length - 1]) - 1;
+    if (b1 - b0 < 64) return false;
+    const beat = bands.map(() => []), mid = bands.map(() => []);
+    for (let b = b0; b <= b1; b++) { const tb = gridTime(g, b), tm = gridTime(g, b + 0.5); bands.forEach((e, k) => { beat[k].push(at(e, tb)); mid[k].push(at(e, tm)); }); }
+    // 拍どうしの交代：64 拍ごとに |偶数番目 − 奇数番目| / 全体 を求めて平均する
+    const alt = a => { const o = []; for (let i = 0; i + 64 <= a.length; i += 32) { let e = 0, d = 0; for (let q = 0; q < 64; q++) { if (q & 1) d += a[i + q]; else e += a[i + q]; } if (e + d > 0) o.push(Math.abs(e - d) / (e + d)); } return meanOf(o); };
+    if (Math.max(...beat.map(alt)) >= 0.08) return false;
+    const r = k => meanOf(mid[k]) / (meanOf(beat[k]) || 1), rL = r(0), rB = r(1), rH = r(2);
+    return (rL >= 1.08 && (rB <= 0.9 || rH <= 0.9)) || (rL <= 0.92 && (rB >= 1.1 || rH >= 1.1));
+  }
+
+
   const tick = () => new Promise(r => setTimeout(r, 0));
 
   // ---------------------------------------------------------------- 音源の解析
@@ -345,12 +462,21 @@
     const N1 = 1024, H1 = 256, fft1 = makeFFT(N1), mag1 = new Float64Array(N1 / 2 + 1);
     const nf1 = Math.floor((y.length - N1) / H1) + 1;
     const env = new Float64Array(nf1), rmsF = new Float64Array(nf1);
-    let prev = new Float64Array(N1 / 2 + 1), cur = new Float64Array(N1 / 2 + 1);
+    // 帯域ごとの立ち上がり（低音＝キック、胴と高音＝スネア）。拍を半分の速さで取っていないかを見分けるのに使う
+    const BAND = [[30, 130], [130, 320], [2000, 5400]].map(([lo, hi]) => [Math.max(1, Math.round(lo * N1 / fs)), Math.min(N1 / 2, Math.round(hi * N1 / fs))]);
+    const benv = BAND.map(() => new Float64Array(nf1));
+    let prev = new Float64Array(N1 / 2 + 1), cur = new Float64Array(N1 / 2 + 1), prevQ = new Float64Array(N1 / 2 + 1), curQ = new Float64Array(N1 / 2 + 1);
     for (let f = 0; f < nf1; f++) {
       fft1(y, f * H1, mag1);
       let flux = 0, e = 0;
       for (let k = 1; k <= N1 / 2; k++) { cur[k] = Math.log1p(100 * mag1[k]); const d = cur[k] - prev[k]; if (d > 0) flux += d; e += mag1[k] * mag1[k]; }
       env[f] = f ? flux : 0; rmsF[f] = Math.sqrt(e);
+      for (let b = 0; b < BAND.length; b++) {
+        let sb = 0;
+        for (let k = BAND[b][0]; k <= BAND[b][1]; k++) { curQ[k] = Math.sqrt(mag1[k]); const d = curQ[k] - prevQ[k]; if (d > 0) sb += d; }
+        benv[b][f] = f ? sb : 0;
+      }
+      { const t = prevQ; prevQ = curQ; curQ = t; }
       const t = prev; prev = cur; cur = t;
       if ((f & 1023) === 0) { progress(0.05 + 0.3 * f / nf1, '拍を探しています'); await tick(); }
     }
@@ -362,6 +488,7 @@
     for (let i = 0; i < nf1; i++) { env[i] = Math.max(0, env[i] - ma[i]); sd += env[i] * env[i]; }
     sd = Math.sqrt(sd / nf1) || 1;
     for (let i = 0; i < nf1; i++) env[i] /= sd;
+    for (const e of benv) { const m = meanOf(e) || 1; for (let i = 0; i < nf1; i++) e[i] /= m; }
 
     // --- テンポ（自己相関＋テンポの事前分布）
     let bpm = opts.bpm || null, tempoCands = [];
@@ -387,31 +514,25 @@
     progress(0.4, 'テンポ ' + bpm.toFixed(1));
     await tick();
 
-    // --- 拍の追跡（Ellis の動的計画法）
-    const P = 60 * fr / bpm, tight = 100;
-    const score = new Float64Array(nf1), back = new Int32Array(nf1).fill(-1);
-    const lo = Math.round(2 * P), hi = Math.max(1, Math.round(P / 2));
-    for (let t = 0; t < nf1; t++) {
-      let bestv = -Infinity, bi = -1;
-      for (let tau = t - lo; tau <= t - hi; tau++) {
-        if (tau < 0) continue;
-        const v = score[tau] - tight * Math.pow(Math.log((t - tau) / P), 2);
-        if (v > bestv) { bestv = v; bi = tau; }
-      }
-      score[t] = env[t] + (bi >= 0 ? Math.max(0, bestv) : 0);
-      back[t] = bestv > 0 ? bi : -1;
+    // --- 拍の追跡（長い区間で合わせる。trackGrid）
+    let grid = trackGrid(env, fr, 60 * fr / bpm);
+    // テンポの指定も目安もないとき：8 分音符が強く刻まれる曲では、8 分音符 3 つ分（付点 4 分）を 1 拍と取り違えることがある
+    // （120 を 80 と読む）。本当の拍なら、拍の位置にいつも強い音がある。1.5 倍の速さで追ったほうが、拍の位置の音が強ければ、
+    // 1.5 倍のほうを採る（ふつうは、速く刻むほど弱い位置が混ざって下がるので、上がるのは取り違えのときだけ）
+    if (!opts.bpm && !opts.bpmHint && bpm * 1.5 <= 200) {
+      const g2 = trackGrid(env, fr, 60 * fr / (bpm * 1.5));
+      if (beatStrength(g2, env) > beatStrength(grid, env)) { bpm *= 1.5; grid = g2; }
     }
-    let last = nf1 - 1, lb = -Infinity;
-    for (let t = Math.max(0, nf1 - Math.round(2 * P)); t < nf1; t++) if (score[t] > lb) { lb = score[t]; last = t; }
+    // テンポの指定も目安もないときは、拍を半分の速さで取っていないかを、ドラムの鳴り方で確かめる。
+    // 倍にするときは、倍の速さで追い直す（半分の速さの拍は、表と裏のどちらにも合ってしまい、途中で入れ替わることがある）
+    let doubled = false;
+    if (!opts.bpm && !opts.bpmHint && drumsSayDouble(grid, benv, bpm)) { doubled = true; bpm *= 2; grid = trackGrid(env, fr, 60 * fr / bpm); }
     const bf = [];
-    for (let t = last; t >= 0; t = back[t]) bf.push(t);
-    bf.reverse();
-    // 先頭の空白部分にも拍を延長しておく（無音なら後で「休み」になる）
-    const pf = P;
-    while (bf.length && bf[0] - pf >= 0) bf.unshift(Math.round(bf[0] - pf));
-    while (bf.length && bf[bf.length - 1] + pf < nf1) bf.push(Math.round(bf[bf.length - 1] + pf));
+    // 音源の頭ちょうどで鳴る拍は、立ち上がりを見る枠の都合で、時刻が 0 よりわずかに前になる。0.06 秒までなら、頭の拍として入れる
+    const fMin = -(N1 / 2 + 0.06 * fs) / H1;
+    for (let b = Math.floor(grid.theta[0] - grid.centers[0] / grid.per[0]) - 2; ; b++) { const f = gridTime(grid, b); if (f > nf1 - 1 || bf.length > 1e5) break; if (f >= fMin) bf.push(f); }
     const hop1 = H1 / fs;
-    const beats = bf.map(f => (f * H1 + N1 / 2) / fs);
+    const beats = bf.map(f => Math.max(0, (f * H1 + N1 / 2) / fs));
     progress(0.5, '拍 ' + beats.length + ' 個');
     await tick();
 
@@ -468,9 +589,98 @@
       if ((f & 255) === 0) { progress(0.5 + 0.45 * f / nf2, '和音を聴いています'); await tick(); }
     }
     for (let i = 0; i < M; i++) if (bcnt[i]) { brms[i] /= bcnt[i]; for (let p = 0; p < 12; p++) { btr[i][p] /= bcnt[i]; bbs[i][p] /= bcnt[i]; if (bsd) bsd[i][p] /= bcnt[i]; } }
+    // --- 細かい刻みのクロマ（8 分音符の「食い」を見分けるため）。窓を短くして（約 0.19 秒）、周波数よりも時刻の細かさを取る
+    const N3 = 2048, H3 = 256, fft3 = makeFFT(N3), mag4 = new Float64Array(N3 / 2 + 1);
+    const nf3 = Math.max(1, Math.floor((y.length - N3) / H3) + 1);
+    const pc3 = new Int8Array(N3 / 2 + 1).fill(-1), w3 = new Float64Array(N3 / 2 + 1);
+    for (let k = 1; k <= N3 / 2; k++) {
+      const f = k * fs / N3;
+      if (f < 120 || f > 2500) continue; // 短い窓では低い音の高さを分けられないので、上の音だけを見る
+      const midi = 69 + 12 * Math.log2(f / 440), r = Math.round(midi), dv = midi - r;
+      pc3[k] = ((r % 12) + 12) % 12; w3[k] = Math.exp(-dv * dv / (2 * 0.2 * 0.2));
+    }
+    const fineOf = src => {
+      const o = new Float32Array(nf3 * 12), v = new Float64Array(12);
+      for (let f = 0; f < nf3; f++) {
+        fft3(src, f * H3, mag4); v.fill(0);
+        for (let k = 1; k <= N3 / 2; k++) { const pc = pc3[k]; if (pc >= 0) v[pc] += mag4[k] * mag4[k] * w3[k]; }
+        let mx = 0; for (let p = 0; p < 12; p++) if (v[p] > mx) mx = v[p];
+        if (mx) for (let p = 0; p < 12; p++) o[f * 12 + p] = v[p] / mx;
+      }
+      return o;
+    };
+    progress(0.96, '和音の変わり目を聴いています');
+    await tick();
+    // mid：全体、side：左右の差（歌やドラムが消えて、伴奏が残る）。t0：最初の枠の中心の時刻、hop：枠の間隔（秒）
+    const fine = { mid: fineOf(y), side: ys ? fineOf(ys) : null, n: nf3, hop: H3 / fs, t0: N3 / 2 / fs };
     progress(1, '解析が終わりました');
-    return { duration, bpm, tempoCands, beats, beatEnd: beats.map((_, i) => bEnd(i)), chroma: btr, bass: bbs, side: bsd, rms: brms, env, envRate: fr, hop1 };
+    return { duration, bpm, doubled, tempoCands, beats, beatEnd: beats.map((_, i) => bEnd(i)), chroma: btr, bass: bbs, side: bsd, rms: brms, env, envRate: fr, hop1, fine, bands: benv };
   };
+
+  // ---------------------------------------------------------------- 小節の区切り
+  /**
+   * 小節の区切り。heads：各小節の最初の拍の番号（昇順）。曲の前後にも、ふつうの長さの小節を並べておく。
+   * 4/4 の曲に 2/4 の小節がはさまる、といった長さの違う小節があってもよい（小節の長さ＝次の頭までの拍数）
+   */
+  function makeMeter(headsIn, M, bpb) {
+    const heads = Array.from(headsIn).sort((a, b) => a - b);
+    if (!heads.length) heads.push(0);
+    while (heads[0] > -bpb) heads.unshift(heads[0] - bpb);
+    while (heads[heads.length - 1] <= M + bpb) heads.push(heads[heads.length - 1] + bpb);
+    const barOf = j => { if (j < heads[0]) return 0; let lo = 0, hi = heads.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (heads[m] <= j) lo = m; else hi = m - 1; } return Math.min(lo, heads.length - 2); };
+    return {
+      heads, bpb, barOf,
+      /** 拍 j のある小節の頭 */ floor: j => heads[barOf(j)],
+      /** 拍 j 以降で最初の小節の頭 */ ceil: j => { const i = barOf(j); return heads[i] >= j ? heads[i] : heads[i + 1]; },
+      /** 小節 i の拍数 */ len: i => heads[i + 1] - heads[i],
+      /** 拍 j（小数でもよい）の、小節の中での位置 */ pos: j => j - heads[barOf(Math.floor(j))],
+      /** コードの変わり目の置きやすさを見るときの位置：短い小節（2/4 など）は、ふつうの小節のうしろの部分として数える */
+      cpos: j => { const i = barOf(j), L = heads[i + 1] - heads[i]; return (L < bpb ? bpb - L : 0) + (j - heads[i]); },
+      /** 小節の頭を k 拍うしろへずらしたもの */ shift: k => (k ? makeMeter(heads.map(h => h + k), M, bpb) : makeMeter(heads, M, bpb)),
+      /** 長さがふつうでない小節の数（曲の中だけ） */ odd: () => { let c = 0; for (let i = 0; i + 1 < heads.length; i++) if (heads[i] >= 0 && heads[i + 1] <= M && heads[i + 1] - heads[i] !== bpb) c++; return c; },
+    };
+  }
+  // コードの変わり目の置きやすさ（小節の中の位置ごとの損）。half（標準）：1 拍目か 3 拍目にそろえる。beat：1 拍単位の変化も残す。
+  // 2・4 拍目の変化は 8 分音符の「食い」で 1 拍前にずれて見えることが多いため、標準では寄せる
+  const changePens = (bpb, half) => (bpb === 4 ? (half ? [0, 4, 0.2, 4] : [0, 0.6, 0.2, 0.6]) : bpb === 3 ? [0, 0.5, 0.5] : Array.from({ length: bpb }, (_, i) => (i ? 0.5 : 0)));
+  // 小節の途中で始まったコードが、次の小節の頭をまたいで続くときの損。コードはふつう小節の頭で変わるので、
+  // これが続くなら、小節の頭を半小節ずらして読むほうが自然（小節の頭と 3 拍目を取り違えないための手がかり）
+  const CROSS_PEN = 0.3;
+  // 4/4 の曲にはさまる 2 拍の小節（2/4）を 1 つ置くことの損。その前後に 5 小節ほど、コードの変わり目が半小節ずれて続くなら置く
+  // （手元の 18 曲で、2 まで下げると 2/4 のない曲に出はじめたので、その手前にしてある）
+  const SHORT_BAR_PEN = 2.5;
+
+  // ---------------------------------------------------------------- 8 分音符の「食い」
+  /**
+   * コードの変わり目が、拍より 8 分音符 1 つ早い（食っている）かを、細かい刻みのクロマで確かめる。
+   * 拍 j でコード a から b に変わるとして、その直前の 8 分の区間で「b らしさ − a らしさ」を測る。
+   *  pre：拍の直前の 8 分、bef：その前の 8 分、aft：拍の直後の 8 分。食っていれば pre は aft に近く（もう b）、
+   *  拍どおりなら pre は bef に近い（まだ a）
+   * 左右の差（side）があればそれを使う（歌とドラムが消え、伴奏の変わり目がはっきりする）
+   * shift：譜面がカポの形で書かれているときの半音数（FW.detectShift）
+   * @returns {{pre:number, bef:number, aft:number, ahead:boolean}|null}
+   */
+  function eighthAhead(an, j, a, b, shift) {
+    const F = an.fine; if (!F || j < 1 || j >= an.beats.length) return null;
+    const ta = chordTemplates(a), tb = chordTemplates(b); if (!ta || !tb) return null;
+    const X = F.side || F.mid, v = new Float64Array(12), sh = ((shift || 0) % 12 + 12) % 12;
+    const tn = an.beats[j], e8 = (tn - an.beats[j - 1]) / 2;
+    const D = (t0, t1) => {
+      let s = 0, n = 0;
+      for (let f = Math.max(0, Math.ceil((t0 - F.t0) / F.hop)); f < F.n && F.t0 + f * F.hop <= t1 + 1e-9; f++) {
+        for (let p = 0; p < 12; p++) v[p] = X[f * 12 + (p + sh) % 12];
+        s += corr(v, tb.tr) - corr(v, ta.tr); n++;
+      }
+      return n ? s / n : 0;
+    };
+    const pre = D(tn - 0.75 * e8, tn - 0.25 * e8), bef = D(tn - 1.75 * e8, tn - 1.25 * e8), aft = D(tn + 0.25 * e8, tn + 0.75 * e8);
+    // 左右の差がないとき（モノラル）は、歌の音が混ざって紛れやすいので、はっきりしたものだけを採る
+    const th = F.side ? 0.3 : 0.45;
+    // 直前の 8 分がもう新しいコード（pre）で、その前はまだ古いコード（bef）。拍のあと（aft）と比べて、変わり切っていること
+    const ahead = pre > th && pre - bef > 0.25 && aft > -0.3 && pre > 0.55 * aft;
+    return { pre, bef, aft, ahead };
+  }
+  FW.eighthAhead = eighthAhead;
 
   // ---------------------------------------------------------------- 照合と割り付け
   function corr(a, b) {
@@ -526,7 +736,8 @@
    * コード列を拍に割り付け、小節に分ける
    * @param {object} an FW.analyze の結果
    * @param {object} parsed FW.parseChordText / FW.parseSheet の結果（blocks を使う）
-   * @param {{beatsPerBar?:number, tol?:number, grid?:string, shift?:number, gaps?:number[], gapPen?:number, gapEntry?:number}} opts
+   * @param {{beatsPerBar?:number, tol?:number, grid?:string, shift?:number, gaps?:number[], gapPen?:number, gapEntry?:number, meter?:object}} opts
+   *   meter：小節の区切り（FW.recognize の結果の meter）。渡さなければ、ここで聴き取る
    *   gaps：譜面にない演奏（イントロ・間奏など）を音から補ってよい位置（seq の何番目のコードの前か。K なら最後）
    *   shift：譜面が実際の音より何半音低く書かれているか（カポ n なら n）
    *   コード名 '?' は「何のコードでも入る枠」として扱い、音から推定する
@@ -554,7 +765,7 @@
       for (const b of g.idx) for (const c of blocks[b].chords) {
         const es = t0 + (t1 - t0) * acc / wsum; acc += c.weight;
         const ee = t0 + (t1 - t0) * acc / wsum;
-        seq.push({ name: c.name, ref: c.ref, block: b, ws: timed ? t0 - tol : -1e9, we: timed ? t1 + tol : 1e9, es: spread ? es : -1e9, ee: spread ? ee : 1e9 });
+        seq.push({ name: c.name, ref: c.ref, block: b, ws: timed ? t0 - tol : -1e9, we: timed ? t1 + tol : 1e9, es: spread ? es : -1e9, ee: spread ? ee : 1e9, at: c.at == null ? null : c.at });
       }
     });
     const K = seq.length;
@@ -582,7 +793,7 @@
     if (gapSet.has(K)) states.push({ t: 'gap', before: K });
     states.push({ t: 'post' });
     const S = states.length;
-    const local = new Float64Array(M * S);
+    const local = new Float64Array(M * S), atTol = 1.2 * 60 / an.bpm + 0.25;
     for (let j = 0; j < M; j++) {
       const t = tmid(j);
       for (let s = 0; s < S; s++) {
@@ -592,6 +803,10 @@
         const q = seq[st.k];
         let pen = 0;
         if (t < q.ws) pen += 0.8 * (q.ws - t); else if (t > q.we) pen += 0.8 * (t - q.we);
+        // 歌詞の時刻からの目安（FW.lyricTimes）：コードは、その位置の文字を歌う少し前から、次のコードの位置の文字を歌う少しあとまで
+        if (q.at != null && t < q.at - atTol) pen += 0.5 * (q.at - atTol - t);
+        const nq = seq[st.k + 1];
+        if (nq && nq.at != null && t > nq.at + atTol) pen += 0.5 * (t - nq.at - atTol);
         const slack = 0.6;
         if (t < q.es - slack) pen += 0.08 * (q.es - slack - t); else if (t > q.ee + slack) pen += 0.08 * (t - q.ee - slack);
         // [?]（何でも入る枠）は 1 拍ごとに少し損をさせ、補う枠より長く伸びないようにする
@@ -600,43 +815,61 @@
     }
     const enterCost = (s, cp) => (states[s].t === 'chord' ? cp : states[s].t === 'gap' ? cp + gapEntry : 0);
     const finals = []; for (let s = S - 1; s >= 0; s--) { finals.push(s); if (states[s].t === 'chord') break; }
-    function run(phase, pens) {
-      const D = new Float64Array(M * S).fill(-Infinity), B = new Uint8Array(M * S);
-      D[0] = local[0];
-      if (S > 1) D[1] = local[1] - (states[1].t === 'gap' ? gapEntry : 0);
-      if (S > 2 && states[1].t === 'gap') D[2] = local[2];
+    const isCh = states.map(x => x.t === 'chord');
+    /**
+     * いちばんよく合う割り付けを探す。posA[j]：拍 j の、小節の中での位置（0 が頭）。pens：その位置でコードが変わることの損。
+     * 状態ごとに「そのコードが小節の途中で始まったか」の印を持ち、印の付いたコードが次の小節の頭をまたいで続くと損（CROSS_PEN）
+     */
+    function run(posA, pens) {
+      let Dp = new Float64Array(S * 2).fill(-Infinity), Dc = new Float64Array(S * 2);
+      const B = new Uint8Array(M * S * 2); // 下位 2 ビット：どこから来たか（0=同じ状態、1=1 つ前、2=2 つ前）。4 の位：来る前の印
+      const f0 = s => (isCh[s] && posA[0] !== 0 ? 1 : 0);
+      Dp[0] = local[0];
+      if (S > 1) Dp[2 + f0(1)] = local[1] - (states[1].t === 'gap' ? gapEntry : 0);
+      if (S > 2 && states[1].t === 'gap') Dp[4 + f0(2)] = local[2];
       for (let j = 1; j < M; j++) {
-        const pos = ((j - phase) % bpb + bpb) % bpb, cp = pens ? pens[pos] : 0;
-        const o = j * S, p = (j - 1) * S;
+        const head = posA[j] === 0, cp = pens[posA[j]], o = j * S, ob = j * S * 2;
+        Dc.fill(-Infinity);
         for (let s = 0; s < S; s++) {
-          let best = D[p + s], from = 0;
-          if (s > 0) { const v = D[p + s - 1] - enterCost(s, cp); if (v > best) { best = v; from = 1; } }
-          if (s > 1 && states[s - 1].t === 'gap') { const v = D[p + s - 2] - enterCost(s, cp); if (v > best) { best = v; from = 2; } }
-          D[o + s] = best + local[o + s]; B[o + s] = from;
+          const ch = isCh[s];
+          // そのまま続く
+          for (let f = 0; f < 2; f++) {
+            const v0 = Dp[s * 2 + f]; if (v0 === -Infinity) continue;
+            const nf = ch && !head ? f : 0, v = v0 - (ch && head && f ? CROSS_PEN : 0);
+            if (v > Dc[s * 2 + nf]) { Dc[s * 2 + nf] = v; B[ob + s * 2 + nf] = f << 2; }
+          }
+          // 前の状態から入る
+          const nf = ch && !head ? 1 : 0;
+          for (let d = 1; d <= 2; d++) {
+            if (s < d || (d === 2 && states[s - 1].t !== 'gap')) continue;
+            const q = (s - d) * 2, f = Dp[q + 1] > Dp[q] ? 1 : 0, v = Dp[q + f] - enterCost(s, cp);
+            if (v > Dc[s * 2 + nf]) { Dc[s * 2 + nf] = v; B[ob + s * 2 + nf] = d | (f << 2); }
+          }
+          const l = local[o + s];
+          Dc[s * 2] += l; Dc[s * 2 + 1] += l;
         }
+        const t = Dp; Dp = Dc; Dc = t;
       }
-      let s = finals[0]; for (const f of finals) if (D[(M - 1) * S + f] > D[(M - 1) * S + s]) s = f;
-      const total = D[(M - 1) * S + s];
-      const st = new Int32Array(M);
-      for (let j = M - 1; j >= 0; j--) { st[j] = s; if (j > 0) s -= B[j * S + s]; }
+      let e = finals[0] * 2;
+      for (const fs of finals) for (let f = 0; f < 2; f++) if (Dp[fs * 2 + f] > Dp[e]) e = fs * 2 + f;
+      const total = Dp[e], st = new Int32Array(M);
+      for (let j = M - 1, s = e >> 1, f = e & 1; j >= 0; j--) { st[j] = s; if (j > 0) { const bk = B[j * S * 2 + s * 2 + f]; s -= bk & 3; f = bk >> 2; } }
       return { total, st };
     }
-    // 1 回目：位置の制約なしで割り付け、変わり目の位置から小節の頭を推定
-    const free = run(0, null);
-    const hist = new Float64Array(bpb);
-    for (let j = 1; j < M; j++) if (free.st[j] !== free.st[j - 1] && states[free.st[j]].t === 'chord') hist[j % bpb]++;
-    // 2 回目：変わり目を 1 拍目（次に小節の中央）に寄せて割り付け直し、最も整合する頭の位置を選ぶ
-    // grid='half'（標準）：変わり目を 1 拍目か 3 拍目にそろえる。'beat'：1 拍単位の変化も残す
-    // 2・4 拍目の変化は 8 分音符の「食い」で 1 拍前にずれて見えることが多いため、標準では寄せる
-    const half = (opts.grid || 'half') === 'half';
-    const pens = bpb === 4 ? (half ? [0, 4, 0.2, 4] : [0, 0.6, 0.2, 0.6])
-      : bpb === 3 ? [0, 0.5, 0.5] : Array.from({ length: bpb }, (_, i) => (i ? 0.5 : 0));
+    // 小節の区切りは、音源から聴き取ったもの（FW.recognize。長さの違う小節も入っている）を使い、頭の位置だけを
+    // 1 拍ずつずらして、譜面のコードの変わり目がいちばんよくそろうものを選ぶ
+    const half = (opts.grid || 'half') === 'half', pens = changePens(bpb, half);
+    const baseMeter = opts.meter || FW.recognize(an, { beatsPerBar: bpb, grid: opts.grid }).meter;
     let best = null;
-    for (let ph = 0; ph < bpb; ph++) {
-      const r = run(ph, pens);
-      if (!best || r.total > best.total) best = { ...r, phase: ph };
+    for (let k = 0; k < bpb; k++) {
+      const mt = baseMeter.shift(k), posA = new Int8Array(M);
+      for (let j = 0; j < M; j++) posA[j] = mt.cpos(j);
+      const r = run(posA, pens);
+      if (!best || r.total > best.total) best = { ...r, meter: mt };
     }
-    const stIdx = best.st, phase = best.phase;
+    const stIdx = best.st, mt = best.meter, phase = ((mt.floor(0) % bpb) + bpb) % bpb;
+    const hist = new Float64Array(bpb);
+    for (let j = 1; j < M; j++) if (stIdx[j] !== stIdx[j - 1] && states[stIdx[j]].t === 'chord') hist[Math.min(bpb - 1, mt.cpos(j))]++;
     const stOf = j => states[stIdx[j]];
 
     // 音から推定するコード（補う枠と [?]）：区間ごとに、最も合う候補を選ぶ
@@ -660,7 +893,7 @@
         // 2 拍（half）または 1 拍ごとに区切って推定し、同じコードはつなげる
         const step = half && bpb === 4 ? 2 : 1;
         for (let q = j; q <= e;) {
-          let q2 = q + 1; while (q2 <= e && (((q2 - phase) % step) + step) % step !== 0) q2++;
+          let q2 = q + 1; while (q2 <= e && mt.pos(q2) % step !== 0) q2++;
           const nm = bestCand(q, q2);
           for (let r = q; r < q2; r++) { beatName[r] = nm; beatKey[r] = 'g' + s0 + nm; }
           q = q2;
@@ -672,12 +905,13 @@
     let first = 0; while (first < M && stOf(first).t === 'pre') first++;
     let lastB = M - 1; while (lastB >= 0 && stOf(lastB).t === 'post') lastB--;
     if (first > lastB) throw new Error('割り付けに失敗しました');
-    const barStart = first - (((first - phase) % bpb + bpb) % bpb);
+    const bar0 = mt.barOf(first), barStart = mt.heads[bar0];
     const bars = [];
-    for (let b0 = barStart; b0 <= lastB; b0 += bpb) {
+    for (let bi = bar0; mt.heads[bi] <= lastB; bi++) {
+      const b0 = mt.heads[bi], nb = mt.len(bi);
       const runs = [];
       let sc = 0, n = 0, mg = 0;
-      for (let jj = b0; jj < b0 + bpb; jj++) {
+      for (let jj = b0; jj < b0 + nb; jj++) {
         if (jj < first || jj > lastB) { if (runs.length && runs[runs.length - 1].name === 'N') runs[runs.length - 1].beats++; else runs.push({ name: 'N', beats: 1, k: -1, key: 'N' }); continue; }
         const st = stOf(jj), nm = beatName[jj], key = beatKey[jj];
         const k = st.t === 'chord' ? st.k : -2;
@@ -691,9 +925,10 @@
         else runs.push({ name: nm, beats: 1, k, key, est, gap: st.t === 'gap' });
       }
       const t0 = b0 >= 0 && b0 < M ? an.beats[b0] : (b0 < 0 ? an.beats[0] + b0 * 60 / an.bpm : an.beatEnd[M - 1]);
-      const lastJ = Math.min(M - 1, b0 + bpb - 1);
-      const t1 = lastJ >= 0 ? an.beatEnd[lastJ] : t0 + bpb * 60 / an.bpm;
-      bars.push({ start: Math.max(0, t0), end: t1, b0, runs, fit: n ? sc / n : 0, margin: n ? mg / n : 0, block: null });
+      const lastJ = Math.min(M - 1, b0 + nb - 1);
+      const t1 = lastJ >= 0 ? an.beatEnd[lastJ] : t0 + nb * 60 / an.bpm;
+      // n：この小節の拍数（ふつうは bpb。2/4 の小節などは短い）
+      bars.push({ start: Math.max(0, t0), end: t1, b0, n: nb, runs, fit: n ? sc / n : 0, margin: n ? mg / n : 0, block: null });
     }
     // 各ブロック（{comment:m:ss} や譜面の 1 行）がどの小節から始まるか
     const seqStart = new Array(K).fill(-1), seqEnd = new Array(K).fill(-1);
@@ -703,7 +938,7 @@
       const kFirst = seq.findIndex(s => s.block === b);
       const jFirst = kFirst >= 0 ? seqStart[kFirst] : -1;
       if (jFirst < 0) continue;
-      const bi = Math.floor((jFirst - barStart) / bpb);
+      const bi = mt.barOf(jFirst) - bar0;
       if (!blockBar.has(bi)) blockBar.set(bi, b);
     }
     for (const [bi, b] of blockBar) if (bars[bi]) bars[bi].block = b;
@@ -745,7 +980,7 @@
     const iv = []; for (let q = 1; q < M; q++) iv.push(an.beats[q] - an.beats[q - 1]);
     iv.sort((a, b) => a - b);
     const bpmShown = iv.length ? 60 / iv[Math.floor(iv.length / 2)] : an.bpm;
-    return { bars, phase, bpb, bpm: bpmShown, hist: Array.from(hist), K, M, score: best.total, seq, seqStart, seqEnd, resolved, gaps: gapsOut, barStart, shift };
+    return { bars, phase, bpb, meter: mt, bpm: bpmShown, hist: Array.from(hist), K, M, score: best.total, seq, seqStart, seqEnd, resolved, gaps: gapsOut, barStart, shift };
   };
 
   // ---------------------------------------------------------------- 音源だけからコードを聴き取る
@@ -778,9 +1013,10 @@
    *  - ステレオの音源では、左右の差（歌やベースなど中央の音が消える）から作った上声のクロマを主に使う。
    *    歌のメロディに引きずられにくくなる
    *  - 変わり目を小節の頭（次に 3 拍目）に寄せながら、いちばんよく合う並びを選ぶ（小節の頭の位置も同時に決まる）
+   *  - 4/4 の曲に 2 拍の小節（2/4）がはさまるところも、そこから先のコードの変わり目の並びから見つける（meter に入る）
    * @param {object} an FW.analyze の結果
-   * @param {{beatsPerBar?:number, grid?:string, changePen?:number}} opts
-   * @returns {{bpb:number, phase:number, barStart:number, first:number, last:number, beatName:(string|null)[],
+   * @param {{beatsPerBar?:number, grid?:string, changePen?:number, shortBars?:boolean}} opts shortBars:false で、2 拍の小節を探さない
+   * @returns {{bpb:number, phase:number, barStart:number, meter:object, first:number, last:number, beatName:(string|null)[],
    *            runs:{name:string,j0:number,j1:number}[], key:string, bpm:number, stereo:boolean}}
    */
   FW.recognize = function (an, opts) {
@@ -811,31 +1047,67 @@
     }
     const C = st.length, local = new Float64Array(M * C);
     for (let j = first; j <= last; j++) for (let c = 0; c < C; c++) local[j * C + c] = corr(treble[j], st[c].tr) + corr(an.bass[j], st[c].bs) - st[c].pen;
-    const pens = bpb === 4 ? (half ? [0, 4, 0.2, 4] : [0, 0.6, 0.2, 0.6])
-      : bpb === 3 ? [0, 0.5, 0.5] : Array.from({ length: bpb }, (_, i) => (i ? 0.5 : 0));
+    const pens = changePens(bpb, half);
     const change = opts.changePen == null ? 0.2 : opts.changePen;
-    function decode(phase) {
-      const D = new Float64Array(M * C).fill(-Infinity), B = new Int16Array(M * C).fill(-1);
-      for (let c = 0; c < C; c++) D[first * C + c] = local[first * C + c];
+    // 状態：コード × 小節の中の位置（何拍目か）× そのコードが小節の途中で始まったか。
+    // 位置は 1 拍ごとに進み、bpb で頭に戻る。4/4 では、2 拍の小節（2/4）も、損を払えば置ける
+    const G = bpb * 2, W = G * C; // 位置 p・途中始まり f の組 g = p * 2 + f
+    const short = bpb === 4 && opts.shortBars !== false ? SHORT_BAR_PEN : Infinity;
+    const BC = new Int16Array((last - first + 1) * W), BG = new Int8Array((last - first + 1) * W);
+    const t1v = new Float64Array(G), t1c = new Int32Array(G), t2v = new Float64Array(G), t2c = new Int32Array(G);
+    const path = new Int16Array(M).fill(-1), posOf = new Int8Array(M).fill(-1);
+    /** いちばんよく合うコードの並びと、小節の中の位置を探す。結果は path（拍ごとのコード）と posOf（拍ごとの位置）に入る */
+    const decode = () => {
+      let Dp = new Float64Array(W).fill(-Infinity), Dc = new Float64Array(W);
+      BC.fill(-1); BG.fill(-1);
+      for (let p = 0; p < bpb; p++) for (let c = 0; c < C; c++) Dp[(p * 2 + (p ? 1 : 0)) * C + c] = local[first * C + c];
       for (let j = first + 1; j <= last; j++) {
-        const o = j * C, p = (j - 1) * C;
-        let b1 = -Infinity, c1 = -1, b2 = -Infinity, c2 = -1; // 前の拍でいちばん良いコードと、その次
-        for (let c = 0; c < C; c++) { const v = D[p + c]; if (v > b1) { b2 = b1; c2 = c1; b1 = v; c1 = c; } else if (v > b2) { b2 = v; c2 = c; } }
-        const cp = change + pens[((j - phase) % bpb + bpb) % bpb];
-        for (let c = 0; c < C; c++) {
-          const stay = D[p + c], move = (c === c1 ? b2 : b1) - cp;
-          D[o + c] = Math.max(stay, move) + local[o + c];
-          B[o + c] = move > stay ? (c === c1 ? c2 : c1) : c;
+        const o = j * C, row = (j - first) * W;
+        // 前の拍の、組ごとのいちばん良いコードと、その次
+        for (let g = 0; g < G; g++) {
+          let b1 = -Infinity, c1 = -1, b2 = -Infinity, c2 = -1; const base = g * C;
+          for (let c = 0; c < C; c++) { const v = Dp[base + c]; if (v > b1) { b2 = b1; c2 = c1; b1 = v; c1 = c; } else if (v > b2) { b2 = v; c2 = c; } }
+          t1v[g] = b1; t1c[g] = c1; t2v[g] = b2; t2c[g] = c2;
         }
+        Dc.fill(-Infinity);
+        for (let p = 0; p < bpb; p++) {
+          const cp = change + pens[p];
+          // 前の拍の位置：ふつうは 1 つ前（頭には、最後の位置から）。2 拍の小節は、うしろ半分（位置 2・3）をもう一度くり返す形で持つ
+          // （位置 3 から位置 2 へ戻る）。小節の頭として数えないので、ここから始まるコードは「小節の途中で始まった」扱いになる
+          const preds = p === 0 ? [[bpb - 1, 0]] : p === 2 && short < Infinity ? [[1, 0], [3, short]] : [[p - 1, 0]];
+          for (let f = 0; f < 2; f++) {
+            if (p === 0 && f === 1) continue; // 頭では、途中始まりの印は消える
+            const base = (p * 2 + f) * C;
+            for (let c = 0; c < C; c++) {
+              let best = -Infinity, bc = -1, bg = -1;
+              for (const [pp, irr] of preds) for (let f2 = 0; f2 < 2; f2++) {
+                const g2 = pp * 2 + f2, v0 = Dp[g2 * C + c];
+                // そのまま続く：頭をまたぐとき、途中で始まったコードなら損。頭でないときは、印を持ち越す
+                if (p === 0 || f2 === f) { const v = v0 - irr - (p === 0 && f2 ? CROSS_PEN : 0); if (v > best) { best = v; bc = c; bg = g2; } }
+                // ここで変わる：頭なら印なし、途中なら印あり
+                if ((p === 0) === (f === 0)) { const same = t1c[g2] === c, v = (same ? t2v[g2] : t1v[g2]) - irr - cp; if (v > best) { best = v; bc = same ? t2c[g2] : t1c[g2]; bg = g2; } }
+              }
+              if (best > -Infinity) { Dc[base + c] = best + local[o + c]; BC[row + base + c] = bc; BG[row + base + c] = bg; }
+            }
+          }
+        }
+        const t = Dp; Dp = Dc; Dc = t;
       }
-      let c = 0; for (let u = 1; u < C; u++) if (D[last * C + u] > D[last * C + c]) c = u;
-      const total = D[last * C + c], path = new Int16Array(M).fill(-1);
-      for (let j = last; j >= first; j--) { path[j] = c; if (j > first) c = B[j * C + c]; }
-      return { total, path };
-    }
-    let best = null;
-    for (let ph = 0; ph < bpb; ph++) { const r = decode(ph); if (!best || r.total > best.total) best = { ...r, phase: ph }; }
-    const path = best.path, phase = best.phase;
+      let endS = 0; for (let u = 1; u < W; u++) if (Dp[u] > Dp[endS]) endS = u;
+      for (let j = last, g = (endS / C) | 0, c = endS % C; j >= first; j--) {
+        path[j] = c; posOf[j] = g >> 1;
+        if (j === first) break;
+        const at = (j - first) * W + g * C + c, bc = BC[at];
+        g = BG[at]; c = bc;
+      }
+    };
+    // 小節の頭：位置 0 の拍と、2 拍の小節の始まり（位置 3 から 2 へ戻った拍）
+    const headsOf = () => { const h = []; for (let j = first; j <= last; j++) if (posOf[j] === 0 || (j > first && posOf[j] === 2 && posOf[j - 1] === 3)) h.push(j); return h; };
+    decode();
+    const heads = headsOf();
+    // 曲の頭の、小節の途中から始まる分
+    if (!heads.length || heads[0] > first) heads.unshift(first - posOf[first]);
+    const meter = makeMeter(heads, M, bpb), phase = ((meter.floor(first) % bpb) + bpb) % bpb;
     // 調：コードの長さの合計が、その調のコード（I・IV・V・IIm・IIIm・VIm など）にいちばんよく乗る主音
     const durMaj = new Float64Array(12), durMin = new Float64Array(12);
     for (let j = first; j <= last; j++) { const s = st[path[j]]; (s.Q.min ? durMin : durMaj)[s.root]++; }
@@ -857,10 +1129,10 @@
       const name = nameOf(st[path[j]]); beatName[j] = name;
       if (runs.length && runs[runs.length - 1].name === name && runs[runs.length - 1].j1 === j) runs[runs.length - 1].j1 = j + 1; else runs.push({ name, j0: j, j1: j + 1 });
     }
-    const barStart = first - (((first - phase) % bpb + bpb) % bpb);
+    const barStart = meter.floor(first);
     const iv = []; for (let q = 1; q < M; q++) iv.push(an.beats[q] - an.beats[q - 1]);
     iv.sort((a, b) => a - b);
-    return { bpb, phase, barStart, first, last, beatName, runs, key, bpm: iv.length ? 60 / iv[iv.length >> 1] : an.bpm, stereo: !!an.side };
+    return { bpb, phase, barStart, meter, first, last, beatName, runs, key, bpm: iv.length ? 60 / iv[iv.length >> 1] : an.bpm, stereo: !!an.side };
   };
 
   // ---------------------------------------------------------------- 聴き取ったコードと歌詞から譜面を作る
@@ -1008,8 +1280,8 @@
     return { tokens: out, lines: ln, units: n, exact, loose, added };
   };
 
-  /** 歌詞を行に分ける：歌の切れ目（次の音までが長いところ・句読点）で、1 行が 2〜4 小節になるように選ぶ。spb：1 拍の秒数 */
-  function splitLyricLines(T, bpb, barStart, spb) {
+  /** 歌詞を行に分ける：歌の切れ目（次の音までが長いところ・句読点）で、1 行が 2〜4 小節になるように選ぶ。posOf：拍番号 → 小節の中での位置、spb：1 拍の秒数 */
+  function splitLyricLines(T, bpb, posOf, spb) {
     const n = T.length, lines = [];
     const ioi = i => T[i + 1].fb - T[i].fb;
     for (let a0 = 0; a0 < n;) {
@@ -1028,7 +1300,7 @@
           let c = (L > 4.25 ? 4 * (L - 4.25) : L < 1 ? 2.5 * (1 - L) : L < 1.75 ? 0.3 : 0) + (sec > 6 ? 0.35 * (sec - 6) : 0);
           if (w > 60) c += 0.05 * (w - 60);
           if (i > 0) { // 行の始まりは、小節の頭か、その手前（弱起）が自然
-            const x = (((T[iS].fb - barStart) % bpb) + bpb) % bpb;
+            const x = posOf(T[iS].fb);
             c += x >= bpb - 1.5 || x <= 0.5 ? 0 : x <= 1.5 ? 0.15 : 0.5;
           }
           if (kEnd < a1) c += 0.9 - 0.8 * (Math.min(ioi(kEnd), 3) - 1) - (T[kEnd].brk === 2 ? 1.6 : T[kEnd].brk === 1 ? 0.5 : 0);
@@ -1058,15 +1330,14 @@
   FW.audioSheet = function (an, rec, tokens, opts) {
     opts = opts || {};
     const bpb = rec.bpb, per = opts.perLine || 4, name = rec.beatName, first = rec.first, last = rec.last;
-    const barFloor = j => j - (((j - rec.barStart) % bpb) + bpb) % bpb;
-    const barCeil = j => { const f = barFloor(j); return f === j ? j : f + bpb; };
+    const mt = rec.meter, barFloor = mt.floor, barCeil = mt.ceil;
     const runStart = j => j === first || name[j] !== name[j - 1];
     /** 拍 [a, b) を小節ごとに書く */
     const barCells = (a, b) => {
       const cells = [];
-      for (let b0 = barFloor(a); b0 < b; b0 += bpb) {
-        const runs = [];
-        for (let j = Math.max(a, b0, first); j < Math.min(b, b0 + bpb, last + 1); j++) {
+      for (let bi = mt.barOf(a); mt.heads[bi] < b; bi++) {
+        const runs = [], b0 = mt.heads[bi];
+        for (let j = Math.max(a, b0, first); j < Math.min(b, b0 + mt.len(bi), last + 1); j++) {
           const l = runs[runs.length - 1];
           if (l && l.name === name[j]) l.beats++; else runs.push({ name: name[j], beats: 1 });
         }
@@ -1077,13 +1348,13 @@
     const rows = cells => { const o = []; for (let i = 0; i < cells.length; i += per) o.push('| ' + cells.slice(i, i + per).join(' | ') + ' |'); return o; };
     const out = [];
     if (opts.key !== false && rec.key) out.push('{key:' + rec.key + '}');
-    const totalBars = Math.ceil((last + 1 - barFloor(first)) / bpb);
+    const totalBars = mt.barOf(last) - mt.barOf(first) + 1;
     // opts.clean=false：歌詞は整え済み（FW.alignLyrics の結果）。文字はそのまま使い、行の区切り（ln）も決まっている
     const T = opts.clean === false ? (tokens || []).map(k => ({ ...k })) : FW.cleanLyricTokens(tokens).filter(k => k.e > an.beats[first] && k.s < an.beatEnd[last]);
     if (!T.length) {
       // 歌詞なし：時刻入りのコード表（8 小節ごとに時刻。時刻は、音源と合わせ直すときの目安になる）
-      for (let b0 = barFloor(first); b0 <= last; b0 += 2 * per * bpb) {
-        const cells = barCells(b0, Math.min(last + 1, b0 + 2 * per * bpb));
+      for (let bi = mt.barOf(first); mt.heads[bi] <= last; bi += 2 * per) {
+        const b0 = mt.heads[bi], cells = barCells(b0, Math.min(last + 1, mt.heads[Math.min(mt.heads.length - 1, bi + 2 * per)]));
         if (!cells.length) continue;
         out.push('', '{comment:' + mmss(an.beats[Math.max(first, b0)]) + '}', ...rows(cells));
       }
@@ -1096,7 +1367,7 @@
       let j = i + 1;
       if (T[i].ln == null) {
         while (j < T.length && T[j].ln == null) j++;
-        splitLyricLines(T.slice(i, j), bpb, rec.barStart, 60 / rec.bpm).forEach(l => L.push({ i0: l.i0 + i, i1: l.i1 + i }));
+        splitLyricLines(T.slice(i, j), bpb, mt.pos, 60 / rec.bpm).forEach(l => L.push({ i0: l.i0 + i, i1: l.i1 + i }));
       } else {
         // 材料の 1 行。ただし行の途中で 2 小節ぶん歌が空くところ（間奏をまたぐ行）は、そこで分ける
         while (j < T.length && T[j].ln === T[i].ln && T[j].fb - T[j - 1].fb < 2 * bpb) j++;
@@ -1284,8 +1555,8 @@
    */
   FW.sheetBlocks = function (res, sheet) {
     const bpb = res.bpb;
-    const barOfBeat = j => Math.floor((j - res.barStart) / bpb);
-    const beatTime = j => { const b = res.bars[barOfBeat(j)]; return b ? b.start + (j - b.b0) * (b.end - b.start) / bpb : 0; };
+    const bar0 = res.meter.barOf(res.barStart), barOfBeat = j => res.meter.barOf(j) - bar0;
+    const beatTime = j => { const b = res.bars[barOfBeat(j)]; return b ? b.start + (j - b.b0) * (b.end - b.start) / b.n : 0; };
     const notes = [];
     // 譜面の各行が受け持つ拍の範囲
     const lineSpan = new Map();
@@ -1299,14 +1570,14 @@
     // 小節を、その拍の多くを受け持つ行に割り当てる
     const barLine = res.bars.map(b => {
       const cnt = new Map();
-      for (let j = b.b0; j < b.b0 + bpb; j++) for (const [li, sp] of lineSpan) if (j >= sp.s && j <= sp.e) cnt.set(li, (cnt.get(li) || 0) + 1);
+      for (let j = b.b0; j < b.b0 + b.n; j++) for (const [li, sp] of lineSpan) if (j >= sp.s && j <= sp.e) cnt.set(li, (cnt.get(li) || 0) + 1);
       let bestL = null, bc = 0; for (const [li, c] of cnt) if (c > bc || (c === bc && li < bestL)) { bestL = li; bc = c; }
       return bestL;
     });
     // 補った区間（譜面にない演奏）：どの行にも属さない小節
     const gapBefore = new Map();
     for (const g of res.gaps) {
-      const bs = []; res.bars.forEach((b, bi) => { if (barLine[bi] === null && b.b0 + bpb - 1 >= g.start && b.b0 <= g.end && b.runs.some(r => r.gap)) bs.push(bi); });
+      const bs = []; res.bars.forEach((b, bi) => { if (barLine[bi] === null && b.b0 + b.n - 1 >= g.start && b.b0 <= g.end && b.runs.some(r => r.gap)) bs.push(bi); });
       if (bs.length) gapBefore.set(g.before, (gapBefore.get(g.before) || []).concat(bs));
     }
     const blocks = [];
@@ -1390,7 +1661,7 @@
       const cells = [];
       res.bars.forEach(b => {
         const runs = [];
-        for (let j = b.b0; j < b.b0 + bpb; j++) {
+        for (let j = b.b0; j < b.b0 + b.n; j++) {
           const r = beat.get(j);
           if (!r || r.name === 'N' || !pred(r, j)) continue;
           const last = runs[runs.length - 1];
@@ -1466,7 +1737,7 @@
         let nm = x.chord || x.raw, bar = false;
         if (x.chord && kk >= 0) {
           if (x.chord === '?' && res.resolved.has(kk)) nm = res.resolved.get(kk);
-          bar = inline && res.seqStart[kk] >= 0 && (((res.seqStart[kk] - res.barStart) % bpb) + bpb) % bpb === 0;
+          bar = inline && res.seqStart[kk] >= 0 && res.meter.pos(res.seqStart[kk]) === 0;
           kk++;
         }
         txt += x.chord && noChord ? x.text : (bar ? '|' : '') + '[' + nm + ']' + x.text;
@@ -1477,6 +1748,385 @@
     emitGaps(res.K);
     for (const k of [...gapsBy.keys()]) emitGaps(k);
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  };
+
+  // ---------------------------------------------------------------- ChordWiki 流の譜割り（歌詞の中に小節線とリズム）
+  // 歌う文字（かな・漢字・英数字）。空白や記号は、歌う文字の時刻を借りる
+  const RE_SUNG = /[A-Za-z0-9À-ɏ\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff々〆\uff66-\uff9f]/;
+  const RE_WORD = /[A-Za-z0-9À-ɏ'’]/;
+  // 前の文字とひとまとまりで歌う文字（小さいかな）と、閉じる記号。この前には、小節線などを置かない
+  const RE_STICK = /[ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ、。，．！？!?,.)）」』]/;
+  // 小節の中の区切り方（8 分音符の数）。4/4 は半小節ずつ、4/4 の曲の 2 拍の小節は 1 つ、ほかは 1 拍ずつ
+  const barGroups = (n, bpb) => (n === 4 ? [4, 4] : n === 2 && bpb === 4 ? [4] : Array.from({ length: n }, () => 2));
+
+  /**
+   * 譜面の歌詞の文字に、音源の書き起こし（文字ごとの時刻つき）から時刻を付ける。
+   * あわせて、譜面の各コードに「そのコードの位置の文字を歌う時刻」（at）を持たせる（FW.align が、置く位置の目安に使う）
+   * @param {object} sheet FW.parseSheet の結果（blocks の chords に at を書き込む）
+   * @param {{t:string, s:number, e:number}[]} tokens 書き起こし
+   * @returns {{times:Map<number, Float64Array>, exact:number, units:number}|null}
+   *   times：行番号 → 文字ごとの時刻（秒。分からない文字は NaN）。書き起こしと歌詞が合わないときは null
+   */
+  FW.lyricTimes = function (sheet, tokens) {
+    const L = [];
+    sheet.lines.forEach((ln, li) => {
+      if (ln.kind !== 'lyric' || ln.fixed) return;
+      const text = (ln.lead + ln.segs.map(s => s.text).join('')).replace(/[{}]/g, ' ');
+      if (lyricUnits(text).length) L.push({ li, text });
+    });
+    if (!L.length || !tokens || !tokens.length) return null;
+    const al = FW.alignLyrics(L.map(l => l.text).join('\n'), tokens);
+    if (!al.units || al.exact / al.units < 0.15) return null;
+    const per = L.map(() => []);
+    for (const k of al.tokens) if (k.ln != null && per[k.ln]) per[k.ln].push(k);
+    const times = new Map();
+    L.forEach((l, x) => {
+      const n = [...l.text].length, tm = new Float64Array(n).fill(NaN);
+      let i = 0;
+      for (const k of per[x]) {
+        const u = [...k.t]; let nc = 0, q = 0;
+        for (const c of u) if (RE_SUNG.test(c)) nc++;
+        // 1 つの単位（英語は 1 語）の中の文字は、その時間の中に均等に並べる
+        for (const c of u) { if (i < n && RE_SUNG.test(c)) { tm[i] = k.s + (k.e - k.s) * q / Math.max(1, nc); q++; } i++; }
+      }
+      times.set(l.li, tm);
+    });
+    for (const blk of sheet.blocks) for (const c of blk.chords) {
+      const ln = sheet.lines[c.ref.line], tm = times.get(c.ref.line);
+      if (!tm || ln.kind !== 'lyric') continue;
+      let p = [...ln.lead].length; for (let x = 0; x < c.ref.seg; x++) p += [...ln.segs[x].text].length;
+      const end = p + [...ln.segs[c.ref.seg].text].length;
+      for (let i = p; i < end; i++) if (tm[i] === tm[i]) { c.at = tm[i]; break; }
+    }
+    return { times, exact: al.exact, units: al.units };
+  };
+
+  /**
+   * 歌詞つきの譜面を、ChordWiki 流の譜割りで書く：歌詞の中に小節線（[|]）を置き、8 分音符の単位でコードの位置を書く。
+   *   [|][AM7]歌詞[|][B/A][---]歌[AM7][-]詞[----]歌詞   小節線、コード、8 分音符の並び（- 1 つが 8 分音符 1 つ。コードは、その長さの前に書く）
+   *   [|][C#m7]歌詞[←][FM7]歌[|]詞                      [←]：小節の最後の 8 分音符で、次の小節のコードを先に弾く（食い）
+   *   |[Db]----　---- |[Cbsus4]----　[Cb7]---- |         歌のない小節（イントロ・間奏など）
+   *   [(2/4)][|] … [(4/4)][|]                            拍子の変わり目
+   *  - 同じコードが続く小節は、[|] だけを書く。1 小節に 2 つのコードが半分ずつなら、[|][C]歌詞[G]歌詞 と書く（- は入れない）
+   *  - 8 分音符 1 つ早く鳴るコード（食い）は、音源から確かめて書く（opts.an が要る）
+   *  - 小節線などを歌詞のどの文字の前に置くかは、文字を歌う時刻（opts.times）で決める。時刻がなければ、コードの位置から見当をつける
+   *  - 手で書いた譜割りの行（fixed）は、そのまま出す
+   * @param {object} res FW.align の結果
+   * @param {object} sheet FW.parseSheet の結果
+   * @param {{an?:object, times?:Map, perLine?:number, eighth?:boolean, legend?:boolean}} opts
+   *   an：FW.analyze の結果、times：FW.lyricTimes の結果の times、eighth:false で食いを調べない、legend:false で記号の説明の行を書かない
+   */
+  FW.toChordWikiScore = function (res, sheet, opts) {
+    opts = opts || {};
+    const an = opts.an || null, per = opts.perLine || 4, bpb = res.bpb, M = res.M, times = opts.times || null, m = sheet.meta;
+    // --- 8 分音符（スロット）ごとの、コード名（sn）・コードの通し番号（sk）・持ち主（so：譜面の行番号か、補った区間）
+    const NS = 2 * M, sn = new Array(NS).fill(null), sk = new Array(NS).fill(null), so = new Array(NS).fill(null);
+    const gapOf = j => { for (let i = 0; i < res.gaps.length; i++) if (j >= res.gaps[i].start && j <= res.gaps[i].end) return 'g' + i; return 'g'; };
+    res.bars.forEach(b => {
+      let j = b.b0;
+      b.runs.forEach(r => {
+        for (let i = 0; i < r.beats; i++, j++) {
+          if (j < 0 || j >= M || r.name === 'N') continue;
+          const own = r.k >= 0 ? (res.seq[r.k].ref ? res.seq[r.k].ref.line : null) : r.gap ? gapOf(j) : null;
+          sn[2 * j] = sn[2 * j + 1] = r.name; sk[2 * j] = sk[2 * j + 1] = r.key; so[2 * j] = so[2 * j + 1] = own;
+        }
+      });
+    });
+    const N = s => (s >= 0 && s < NS ? sn[s] : null), K = s => (s >= 0 && s < NS ? sk[s] : null);
+    // --- 食い：コードの変わり目が 8 分音符 1 つ早いところは、前の拍の裏から新しいコードにする
+    let early = 0;
+    if (an && an.fine && opts.eighth !== false) for (let j = 1; j < M; j++) {
+      const a = sn[2 * j - 1], b = sn[2 * j];
+      if (!a || !b || a === b || sk[2 * j - 1] === sk[2 * j]) continue;
+      const r = eighthAhead(an, j, a, b, res.shift);
+      if (r && r.ahead) { sn[2 * j - 1] = b; sk[2 * j - 1] = sk[2 * j]; so[2 * j - 1] = so[2 * j]; early++; }
+    }
+    const starts = s => N(s) != null && K(s) !== K(s - 1); // このスロットからコードが鳴り始める
+    const bars = res.bars.map((b, i) => ({ s0: 2 * b.b0, s1: 2 * (b.b0 + b.n), n: b.n, i }));
+    const sigOf = bar => { const p = bar.i ? bars[bar.i - 1].n : bpb; return bar.n !== p ? '[(' + bar.n + '/4)]' : ''; };
+    // 小節の書き方：simple（区切りの頭でだけコードが変わる）／arrow（加えて、最後の 8 分音符で次の小節のコードを食う）／dash（8 分音符の並びで書く）
+    const kindOf = bar => {
+      const gs = new Set(); let x = bar.s0; for (const g of barGroups(bar.n, bpb)) { gs.add(x); x += g; }
+      let off = 0, lastOnly = true;
+      for (let s = bar.s0 + 1; s < bar.s1; s++) if (starts(s) && !gs.has(s)) { off++; if (s !== bar.s1 - 1) lastOnly = false; }
+      if (!off) return 'simple';
+      return off === 1 && lastOnly && K(bar.s1) === K(bar.s1 - 1) ? 'arrow' : 'dash';
+    };
+    /** 小節の中に書くもの（スロット a 以上 b 未満の分）。o：同じスロットの中での順番 */
+    const barEvents = (bar, a, b) => {
+      const ev = [], kind = kindOf(bar);
+      const put = (s, o, txt, x) => { if (s >= a && s < b) ev.push(Object.assign({ s, o, txt, bar: bar.i }, x)); };
+      put(bar.s0, 0, sigOf(bar) + '[|]', { head: true });
+      let x = bar.s0;
+      for (const g of barGroups(bar.n, bpb)) {
+        if (kind !== 'dash') { if (starts(x)) put(x, 2, '[' + N(x) + ']', { chord: true }); }
+        else for (let p = x; p < x + g;) {
+          let e = p + 1; while (e < x + g && !starts(e)) e++;
+          put(p, 2, (starts(p) ? '[' + N(p) + ']' : '') + '[' + '-'.repeat(e - p) + ']', { chord: starts(p), dash: true });
+          p = e;
+        }
+        x += g;
+      }
+      if (kind === 'arrow') put(bar.s1 - 1, 1, '[←][' + N(bar.s1 - 1) + ']', { chord: true });
+      return { ev, kind };
+    };
+    const carry = new Map(); // 行の終わりの位置 → 次の行に回した小節線の位置
+    /** 歌のない小節の並び（スロット a 以上 b 未満）を、|[C]----　---- | の形の行にする */
+    const lastSlot = (() => { let s = NS - 1; while (s >= 0 && sn[s] == null) s--; return s; })();
+    const turns = s => N(s) != null && N(s) !== N(s - 1); // このスロットでコードの名前が変わる
+    const instRows = (a, b) => {
+      if (carry.has(a)) a = carry.get(a);
+      const cells = [];
+      for (const bar of bars) {
+        if (bar.s1 <= a || bar.s0 >= b) continue;
+        const lo = Math.max(bar.s0, a), hi = Math.min(bar.s1, b), parts = [];
+        let x = bar.s0;
+        for (const g of barGroups(bar.n, bpb)) {
+          let t = '';
+          for (let p = Math.max(x, lo); p < Math.min(x + g, hi);) {
+            let e = p + 1; while (e < Math.min(x + g, hi) && !turns(e)) e++;
+            // コード名は変わり目に書く（同じコードを続けて書いてあっても、名前はくり返さない）。行の並びの最初の小節には、続いているコードでも書く
+            t += (N(p) != null && (turns(p) || (p === a && !cells.length)) ? '[' + N(p) + ']' : '') + '-'.repeat(e - p);
+            p = e;
+          }
+          if (t) parts.push(t);
+          x += g;
+        }
+        // 曲の最後の小節が 1 つのコードだけなら、白玉（伸ばす音）で書く
+        const whole = lo === bar.s0 && bar.s1 > lastSlot && hi > lastSlot && starts(bar.s0) && kindOf(bar) === 'simple' && parts.every((t, i) => i === 0 || !/\[/.test(t));
+        cells.push({ head: lo === bar.s0, closed: hi === bar.s1 && !whole, txt: (lo === bar.s0 ? sigOf(bar) : '') + (whole ? '[' + N(bar.s0) + ']〇' : parts.join('　')) });
+      }
+      const rows = [];
+      for (let i = 0; i < cells.length; i += per) {
+        const cs = cells.slice(i, i + per);
+        rows.push(cs.map(c => (c.head ? '|' : '') + c.txt).join(' ') + (cs[cs.length - 1].closed ? ' |' : ''));
+      }
+      return rows;
+    };
+    // --- 持ち主ごとのスロットの範囲
+    const range = new Map();
+    for (let s = 0; s < NS; s++) { const o = so[s]; if (o == null) continue; const r = range.get(o); if (r) r[1] = s + 1; else range.set(o, [s, s + 1]); }
+    const lineK0 = new Map();
+    res.seq.forEach((q, k) => { if (q.ref && !lineK0.has(q.ref.line)) lineK0.set(q.ref.line, k); });
+    // コードだけの行どうしの境目が小節の途中にあるときは、近いほうの小節線へ寄せる（1 つの小節を 2 つの段落に割らない）
+    {
+      let prev = null;
+      sheet.lines.forEach((ln, li) => {
+        if (ln.kind === 'blank' || ln.kind === 'section' || ln.kind === 'other') return;
+        const r = ln.kind === 'chords' && !ln.fixed ? range.get(li) : null;
+        if (r && prev && prev[1] === r[0]) {
+          const bar = bars.find(x => x.s0 < r[0] && r[0] < x.s1);
+          if (bar) {
+            const back = r[0] - bar.s0 < bar.s1 - r[0] && prev[0] < bar.s0, to = back ? bar.s0 : r[1] > bar.s1 ? bar.s1 : prev[0] < bar.s0 ? bar.s0 : r[0];
+            prev[1] = r[0] = to;
+          }
+        }
+        prev = r || null;
+      });
+    }
+    /** 歌詞の行：小節線・コード・8 分音符の並びを、歌う時刻に合わせて歌詞の中に置く */
+    const lyricLine = (li, a, b, more) => {
+      const a0 = carry.has(a) ? carry.get(a) : a; // この行に書きはじめる位置（前の行から回ってきた小節線があれば、そこから）
+      const ln = sheet.lines[li], chars = [...ln.lead], anchors = [], lits = new Map();
+      let k = lineK0.get(li);
+      for (const sg of ln.segs) {
+        if (sg.chord) {
+          const j = res.seqStart[k];
+          if (j >= 0) anchors.push({ p: chars.length, s: K(2 * j - 1) === K(2 * j) && N(2 * j) != null ? 2 * j - 1 : 2 * j });
+          k++;
+        } else lits.set(chars.length, (lits.get(chars.length) || '') + '[' + sg.raw + ']');
+        chars.push(...sg.text);
+      }
+      if (!anchors.length) return null;
+      // すぐ下に続く、コードのない歌詞行は、この行の最後のコードの続きとして同じ流れに置く（行は分けたまま）
+      const breaks = new Set(), parts = [{ li, at: 0 }];
+      for (const lc of more || []) { breaks.add(chars.length); parts.push({ li: lc, at: chars.length }); chars.push(...sheet.lines[lc].lead); }
+      const n = chars.length;
+      const sung = chars.map(c => RE_SUNG.test(c));
+      // 文字ごとの時刻（スロット単位）。コードとコードの間の文字は、その間に収める
+      const tau = new Float64Array(n).fill(NaN);
+      if (times && an) for (const pt of parts) {
+        const tm = times.get(pt.li); if (!tm) continue;
+        for (let i = 0; i < tm.length && pt.at + i < n; i++) if (tm[i] === tm[i]) tau[pt.at + i] = 2 * beatAt(an, tm[i]);
+      }
+      const hasT = tau.some(v => v === v);
+      const segs = [{ i0: 0, i1: anchors[0].p, lo: -Infinity, hi: anchors[0].s }];
+      anchors.forEach((A, q) => segs.push({ i0: A.p, i1: q + 1 < anchors.length ? anchors[q + 1].p : n, lo: A.s, hi: q + 1 < anchors.length ? anchors[q + 1].s : Infinity }));
+      let rate = 1;
+      if (!hasT) {
+        // 時刻が分からないとき：コードとコードの間は、歌う文字を均等に並べる。最初のコードの前と最後のコードのあとは、
+        // この行の歌の速さ（1 文字あたりの 8 分音符の数）で並べる
+        const rs = [];
+        for (const g of segs) if (g.lo > -Infinity && g.hi < Infinity) { let c = 0; for (let i = g.i0; i < g.i1; i++) if (sung[i]) c++; if (c) rs.push((g.hi - g.lo) / c); }
+        rs.sort((x, y) => x - y);
+        if (rs.length) rate = Math.min(2, Math.max(0.5, rs[rs.length >> 1]));
+      }
+      for (const g of segs) {
+        if (!hasT) {
+          const idx = []; for (let i = g.i0; i < g.i1; i++) if (sung[i]) idx.push(i);
+          idx.forEach((i, q) => { tau[i] = g.lo === -Infinity ? g.hi - rate * (idx.length - q) : g.hi === Infinity ? g.lo + rate * q : g.lo + (g.hi - g.lo) * q / idx.length; });
+        }
+        let last = g.lo;
+        for (let i = g.i0; i < g.i1; i++) {
+          let v = tau[i];
+          if (v === v) { v = Math.min(g.hi, Math.max(last, v)); last = v; }
+          tau[i] = v;
+        }
+        // 時刻のない文字（空白・記号）は、前の文字の時刻（行の頭では、次の文字の時刻）
+        let prev = g.lo > -Infinity ? g.lo : NaN;
+        for (let i = g.i0; i < g.i1; i++) { if (tau[i] === tau[i]) prev = tau[i]; else tau[i] = prev; }
+        let next = g.hi;
+        for (let i = g.i1 - 1; i >= g.i0; i--) { if (tau[i] === tau[i]) next = tau[i]; else tau[i] = next; }
+      }
+      // 書くもの
+      const ev = [], kinds = new Map();
+      for (const bar of bars) { if (bar.s1 <= a0 || bar.s0 >= b) continue; const r = barEvents(bar, a0, b); ev.push(...r.ev); kinds.set(bar.i, r.kind); }
+      ev.sort((x, y) => x.s - y.s || x.o - y.o);
+      const posOf = s => {
+        let g = segs[0]; for (const x of segs) if (s >= x.lo) g = x;
+        let i = g.i0; while (i < g.i1 && !(tau[i] >= s - 0.25)) i++;
+        while (i > g.i0 && i < g.i1 && RE_STICK.test(chars[i])) i++;                         // 小さいかな・閉じる記号の前には置かない
+        while (i > g.i0 && i < g.i1 && RE_WORD.test(chars[i]) && RE_WORD.test(chars[i - 1])) i--; // 英単語の途中には置かない
+        // 歌い出しが 8 分音符 1 つより遅いときは、間をあける空白（全角）の前に置く
+        if (i < g.i1 && tau[i] - s > 1) while (i > g.i0 && chars[i - 1] === '　') i--;
+        return i;
+      };
+      let floor = 0;
+      for (const e of ev) { e.pos = Math.max(floor, posOf(e.s)); floor = e.pos; }
+      // 行の終わりの小節線のあとに歌詞がなく、その小節が次の行に続くときは、その小節線を次の行の頭に回す
+      {
+        let hi = -1; for (let x = ev.length - 1; x >= 0; x--) if (ev[x].head) { hi = x; break; }
+        if (hi > 0 && bars[ev[hi].bar].s1 > b && ev[hi].s > a && !ev.slice(hi + 1).some(e => e.chord)) {
+          let any = false; for (let i = ev[hi].pos; i < n; i++) if (sung[i]) { any = true; break; }
+          if (!any) { carry.set(b, ev[hi].s); ev.length = hi; }
+        }
+      }
+      // 前の行から回ってきた小節（a0 から始まる）：歌い出しまでの、歌詞のない区切りには 8 分音符の並びを書く
+      if (a0 < a) for (const bar of bars) {
+        if (bar.s0 !== a0) continue;
+        let x = bar.s0;
+        for (const g of barGroups(bar.n, bpb)) {
+          if (x + g <= anchors[0].s) {
+            let any = false; for (let i = 0; i < anchors[0].p; i++) if (sung[i] && tau[i] >= x - 0.25 && tau[i] < x + g - 0.25) { any = true; break; }
+            if (!any) ev.push({ s: x, o: 3, txt: '[' + '-'.repeat(g) + ']', dash: true, pos: posOf(x), bar: bar.i });
+          }
+          x += g;
+        }
+        ev.sort((p, q) => p.pos - q.pos || p.s - q.s || p.o - q.o);
+      }
+      // 歌詞のない小節（まるごとこの行の中にあるもの）は、8 分音符の並びを書いて、時間が過ぎることを示す
+      const heads = ev.filter(e => e.head);
+      const extra = [];
+      heads.forEach((h, x) => {
+        const bar = bars[h.bar];
+        if (bar.s1 > b || kinds.get(bar.i) === 'dash') return;
+        const p1 = x + 1 < heads.length ? heads[x + 1].pos : n;
+        let any = false; for (let i = h.pos; i < p1; i++) if (sung[i]) { any = true; break; }
+        if (any) return;
+        let s = bar.s0, first = true;
+        for (const g of barGroups(bar.n, bpb)) { extra.push({ s, o: 3, txt: '[' + '-'.repeat(g) + ']', dash: true, sep: !first, pos: h.pos, bar: bar.i }); s += g; first = false; }
+      });
+      if (extra.length) { ev.push(...extra); ev.sort((x, y) => x.pos - y.pos || x.s - y.s || x.o - y.o); }
+      const done = [];
+      let txt = '', q = 0, afterDash = false;
+      for (let i = 0; i <= n; i++) {
+        if (breaks.has(i)) { done.push(txt.replace(/\s+$/, '')); txt = ''; afterDash = false; }
+        while (q < ev.length && ev[q].pos <= i) {
+          const e = ev[q++];
+          if (e.sep && afterDash) txt += '　';
+          else if (e.chord && !e.dash && afterDash && !e.head) txt += '　';
+          txt += e.txt; afterDash = !!e.dash;
+        }
+        if (lits.has(i)) txt += lits.get(i);
+        if (i < n) { txt += chars[i]; afterDash = false; }
+      }
+      done.push(txt.replace(/\s+$/, ''));
+      return done;
+    };
+    // --- 書き出す
+    const out = [];
+    const blank = () => { if (out.length && out[out.length - 1] !== '') out.push(''); };
+    const gapsBy = new Map();
+    res.gaps.forEach((g, i) => { if (!gapsBy.has(g.before)) gapsBy.set(g.before, []); gapsBy.get(g.before).push('g' + i); });
+    let after = 'start', group = null;
+    // 歌のない小節の行を書く。すぐ前に書いた行の続き（間に何もはさまず、時間もつながっている）なら、1 つの並びにまとめ直す
+    // （譜面の行と、補った小節が、小節の途中で入れ替わっても、小節を 2 行に割らない）
+    let tail = null;
+    const pushInst = (a, b) => {
+      if (tail && tail.b === a && out.length === tail.len) { out.length = tail.at; a = tail.a; }
+      const at = out.length;
+      out.push(...instRows(a, b));
+      tail = { a, b, at, len: out.length };
+    };
+    const flush = () => {
+      if (!group) return;
+      const g = group; group = null;
+      let a = Infinity, b = -Infinity;
+      for (const li of g) { const r = range.get(li); if (r) { a = Math.min(a, r[0]); b = Math.max(b, r[1]); } }
+      if (after === 'text') blank();
+      if (a < b) pushInst(a, b); else g.forEach(li => out.push(sheet.lines[li].raw));
+      after = 'bars';
+    };
+    const emitGaps = k => {
+      const ids = gapsBy.get(k); if (!ids) return;
+      gapsBy.delete(k); flush();
+      for (const id of ids) {
+        const r = range.get(id); if (!r) continue;
+        const nb = bars.filter(x => x.s1 > r[0] && x.s0 < r[1]).length;
+        // 曲の頭の 1 小節以内で、すぐあとの歌詞行がコードの前から歌い出す（弱起）ときは、その歌い出しの分なので書かない
+        if (k === 0 && nb <= 1 && pickupLine()) continue;
+        const linesAfter = [...lineK0.values()].filter(v => v >= k).length;
+        let label = '';
+        if (nb >= 8 && linesAfter <= 1) label = 'ここから先はスクショにない部分（コードは音源からの推定）';
+        else if (nb > 2) label = k === 0 ? 'イントロ' : k >= res.K ? 'アウトロ' : '間奏';
+        if (label) { blank(); out.push('{comment:' + label + '}'); } else if (after === 'text') blank();
+        pushInst(r[0], r[1]); after = 'bars';
+      }
+    };
+    const pickupLine = () => { const ln = sheet.lines.find((l, i) => lineK0.has(i)); return !!ln && ln.kind === 'lyric' && RE_SUNG.test(ln.lead); };
+    const nextK0 = new Array(sheet.lines.length).fill(null);
+    for (let i = sheet.lines.length - 1, nk = null; i >= 0; i--) { if (lineK0.has(i)) nk = lineK0.get(i); nextK0[i] = nk; }
+    let pendingBlank = false;
+    const eaten = new Set();
+    sheet.lines.forEach((ln, li) => {
+      const k0 = lineK0.get(li);
+      if (nextK0[li] != null && (ln.kind === 'section' || ln.kind === 'blank' || k0 != null)) emitGaps(nextK0[li]);
+      if (ln.kind === 'blank') { flush(); pendingBlank = true; return; }
+      if (ln.kind === 'chords' && k0 != null && !ln.fixed) { if (!group) { group = new Set(); if (pendingBlank) blank(); } group.add(li); pendingBlank = false; return; }
+      flush();
+      if (pendingBlank || (after === 'bars' && !ln.fixed)) blank();
+      pendingBlank = false;
+      if (ln.kind === 'other') { out.push(ln.raw); after = 'other'; return; }
+      if (ln.kind === 'section') { if (after === 'text' || after === 'bars') blank(); out.push(ln.raw || '{comment:' + ln.label + '}'); after = 'other'; return; }
+      if (ln.fixed) { out.push(ln.raw); after = 'fixed'; return; }
+      if (eaten.has(li)) return; // 上の行の続きとして、もう書いた
+      const more = [];
+      for (let x = li + 1; x < sheet.lines.length; x++) { const l2 = sheet.lines[x]; if (l2.kind === 'lyric' && !l2.fixed && !l2.segs.some(g => g.chord) && !lineK0.has(x)) more.push(x); else break; }
+      const r = range.get(li), txt = ln.kind === 'lyric' && r ? lyricLine(li, r[0], r[1], more) : null;
+      if (txt == null) out.push(ln.raw || ln.lead); else { out.push(...txt); more.forEach(x => eaten.add(x)); }
+      after = 'text';
+    });
+    flush();
+    emitGaps(res.K);
+    for (const k of [...gapsBy.keys()]) emitGaps(k);
+    const body = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    // --- 曲の情報と、記号の説明
+    const head = [];
+    if (m.title) head.push('{title:' + m.title + '}');
+    if (m.subtitle) head.push('{subtitle:' + m.subtitle + '}');
+    if (m.credit) head.push('{comment:' + m.credit + '}');
+    if (opts.legend !== false) {
+      const lg = ['BPM=' + Math.round(res.bpm), bpb + '/4拍子'];
+      if (/\[[\-－>]+\]|[\]|｜\s][\-－]{2,}/.test(body)) lg.push('-：8分音符');
+      if (/\[←\]/.test(body)) lg.push('←：8分シンコペーション');
+      if (/\[[\-－]*>[\-－>]*\]/.test(body)) lg.push('>：アクセント');
+      if (/〇/.test(body)) lg.push('〇：白玉');
+      head.push('{c:' + lg.join('　') + '}');
+    }
+    if (m.key) head.push('{key:' + m.key + '}');
+    if (m.capo) head.push('{comment:Capo ' + m.capo + '}');
+    else if (res.shift) head.push('{comment:' + (res.shift <= 7 ? 'Capo ' + res.shift : '半音' + (12 - res.shift) + '下げ') + '}');
+    return (head.length ? head.join('\n') + '\n\n' : '') + body + '\n';
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = FW;
