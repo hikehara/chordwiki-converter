@@ -19,6 +19,7 @@
 		6118BAADF5584793163231EA /* fuwari.js in Resources */ = {isa = PBXBuildFile; fileRef = 638FB01EA61A6F932981C098 /* fuwari.js */; };
 		60A7BFB886D653B606A15F8C /* sheet.js in Resources */ = {isa = PBXBuildFile; fileRef = 8EE688B9BE0EBD2EC8E83ED5 /* sheet.js */; };
 		5A1D3C7E9B2F4A6088C1E2F3 /* listen.js in Resources */ = {isa = PBXBuildFile; fileRef = 6B2E4D8F0C3A5B7199D2F3A4 /* listen.js */; };
+		7C3F5E9A1D4B6C8200E3A4B5 /* lookup.js in Resources */ = {isa = PBXBuildFile; fileRef = 8D4A6F0B2E5C7D9311F4B5C6 /* lookup.js */; };
 		49B78A8B38B6EE32769C7FAB /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = E16E73597D80FA8A288F04AE /* manifest.json */; };
 		2E6C4D8BCF4527E1B684E270 /* icon-192.png in Resources */ = {isa = PBXBuildFile; fileRef = 21C33ED7E89021A3619FCE5C /* icon-192.png */; };
 		1E526CF41F29D6FA5E4D1352 /* icon-512.png in Resources */ = {isa = PBXBuildFile; fileRef = 0F16E004534019AE76136A29 /* icon-512.png */; };
@@ -39,6 +40,7 @@
 		638FB01EA61A6F932981C098 /* fuwari.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = fuwari.js; path = "../fuwari.js"; sourceTree = SOURCE_ROOT; };
 		8EE688B9BE0EBD2EC8E83ED5 /* sheet.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = sheet.js; path = "../sheet.js"; sourceTree = SOURCE_ROOT; };
 		6B2E4D8F0C3A5B7199D2F3A4 /* listen.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = listen.js; path = "../listen.js"; sourceTree = SOURCE_ROOT; };
+		8D4A6F0B2E5C7D9311F4B5C6 /* lookup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = lookup.js; path = "../lookup.js"; sourceTree = SOURCE_ROOT; };
 		E16E73597D80FA8A288F04AE /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = "../manifest.json"; sourceTree = SOURCE_ROOT; };
 		21C33ED7E89021A3619FCE5C /* icon-192.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "icon-192.png"; path = "../icon-192.png"; sourceTree = SOURCE_ROOT; };
 		0F16E004534019AE76136A29 /* icon-512.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "icon-512.png"; path = "../icon-512.png"; sourceTree = SOURCE_ROOT; };
@@ -95,6 +97,7 @@
 				638FB01EA61A6F932981C098 /* fuwari.js */,
 				8EE688B9BE0EBD2EC8E83ED5 /* sheet.js */,
 				6B2E4D8F0C3A5B7199D2F3A4 /* listen.js */,
+				8D4A6F0B2E5C7D9311F4B5C6 /* lookup.js */,
 				E16E73597D80FA8A288F04AE /* manifest.json */,
 				21C33ED7E89021A3619FCE5C /* icon-192.png */,
 				0F16E004534019AE76136A29 /* icon-512.png */,
@@ -168,6 +171,7 @@
 				6118BAADF5584793163231EA /* fuwari.js in Resources */,
 				60A7BFB886D653B606A15F8C /* sheet.js in Resources */,
 				5A1D3C7E9B2F4A6088C1E2F3 /* listen.js in Resources */,
+				7C3F5E9A1D4B6C8200E3A4B5 /* lookup.js in Resources */,
 				49B78A8B38B6EE32769C7FAB /* manifest.json in Resources */,
 				2E6C4D8BCF4527E1B684E270 /* icon-192.png in Resources */,
 				1E526CF41F29D6FA5E4D1352 /* icon-512.png in Resources */,
