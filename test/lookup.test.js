@@ -106,6 +106,11 @@ test('収録曲の欄から、その曲の作詞・作曲を読む', () => {
   assert.strictEqual(t(ALBUM, 'ない曲'), null);
   const TL = `{{tracklist\n| all_lyrics = [[青井そら]]\n| title1 = はじまり\n| music1 = 山田うみ\n| title2 = あおぞら\n| music2 = [[川口みず]]\n| length2 = 4:20\n}}`;
   assert.deepStrictEqual(t(TL, 'あおぞら'), ['青井そら', '川口みず']);
+  const TL2 = `{{tracklist\n| 1 = 全作詞: 青井そら、\n| all_music = 青井そら\n| title1 = [[はじまり (曲)|はじまり]]\n| title2 = [[そらいろ|あおぞら]]\n| music2 = 青井そら・[[山田うみ]]\n}}`;
+  assert.deepStrictEqual(t(TL2, 'あおぞら'), ['青井そら', '青井そら、山田うみ'], '「全作詞」が見出しの欄に文字で書いてある・漢字の名前を「・」でつないである');
+  assert.deepStrictEqual(t(TL2, 'はじまり'), ['青井そら', '青井そら']);
+  const HALF = `== 収録曲 ==\n全作詞：青井そら\n# あおぞら\n#: 作曲：山田うみ\n`;
+  assert.deepStrictEqual(t(HALF, 'あおぞら'), ['青井そら', '山田うみ'], '片方だけ書いてある曲は、もう片方を「全作詞」から');
   const TB = `{| class="wikitable"\n! # !! タイトル !! 作詞 !! 作曲 !! 時間\n|-\n| 1 || はじまり || 青井そら || 山田うみ || 1:02\n|-\n| 2 || 「あおぞら」 || [[川口みず]] || 山田うみ || 4:20\n|}`;
   assert.deepStrictEqual(t(TB, 'あおぞら'), ['川口みず', '山田うみ']);
 });
@@ -150,8 +155,10 @@ function fakeIO(world) {
       }
       if (host === 'musicbrainz.org') {
         if (/\/recording\/[^?]+\?/.test(url)) return (world.mbWork || {})[/recording\/([^?]+)/.exec(url)[1]] || { relations: [] };
-        const qy = sp.get('query');
-        return { recordings: (world.mb || []).filter(r => !/artist:/.test(qy) || r['artist-credit'].some(c => qy.includes('"' + c.name + '"'))) };
+        const qy = sp.get('query'), before = /firstreleasedate:\[1800 TO (\d+)\]/.exec(qy);
+        // 見本の検索は、新しい録音から先に、limit 件だけ返す（録音の多い曲で、はじめの録音が入らないことのまね）
+        const hit = (world.mb || []).filter(r => (!/artist:/.test(qy) || r['artist-credit'].some(c => qy.includes('"' + c.name + '"'))) && (!before || +r['first-release-date'].slice(0, 4) <= +before[1]));
+        return { count: hit.length, recordings: hit.slice(0, world.mbLimit || 99) };
       }
       throw new Error('知らない相手：' + host);
     },
@@ -220,4 +227,21 @@ test('調べる：どこにもつながらない・見つからない', async ()
   assert.deepStrictEqual([r.found, r.reached, r.failed.length], [false, 0, 3]);
   r = await LK.lookup({ title: 'どこにもない曲', artist: '青い鳥' }, fakeIO({ itunes: IT, 'ja.wikipedia.org': JA, mb: [] }));
   assert.deepStrictEqual([r.found, r.reached > 0], [false, true]);
+});
+
+test('調べる：録音の多い曲は、検索結果に入っていない、はじめの録音の年まで探す', async () => {
+  const rec = (id, y) => ({ id, score: 100, title: 'Blue Sky', 'first-release-date': y, 'artist-credit': [{ name: 'The Blue Birds', artist: { name: 'The Blue Birds' } }] });
+  const mb = [rec('r3', '2009-09-09'), rec('r2', '1987-02-26'), rec('r1', '1965-08-06')];
+  const r = await LK.lookup({ title: 'Blue Sky', artist: 'The Blue Birds' }, fakeIO({ itunes: [], mb, mbLimit: 1, mbWork: { r1: { relations: [{ work: { relations: [{ type: 'writer', artist: { name: 'Sora Aoi' } }] } }] } } }));
+  assert.deepStrictEqual([r.year, r.lyricist, r.composer], ['1965', 'Sora Aoi', 'Sora Aoi']);
+});
+
+test('調べる：カタカナで入れたアーティストは、英語版から行き着いた日本語版の記事で確かめる', async () => {
+  const EN = [{ title: 'Blue Sky (song)', ja: 'ブルー・スカイ (曲)', text: `{{Infobox song\n| name = Blue Sky\n| artist = [[The Blue Birds]]\n| released = 1965\n| songwriter = [[Sora Aoi]]\n}}\n"'''Blue Sky'''" is a song.` }];
+  const JA2 = [{ title: 'ブルー・スカイ (曲)', text: `{{Infobox Single\n| Name = ブルー・スカイ\n| Artist = [[ブルー・バーズ]]\n| Released = 1965年\n| Writer = [[ソラ・アオイ]]\n}}\n「'''ブルー・スカイ'''」は楽曲。` }];
+  const r = await LK.lookup({ title: 'Blue Sky', artist: 'ブルー・バーズ' }, fakeIO({ itunes: [], 'en.wikipedia.org': EN, 'ja.wikipedia.org': JA2, mb: [] }));
+  assert.deepStrictEqual([r.lyricist, r.year, r.conf], ['ソラ・アオイ', '1965', 3]);
+  // 日本語版の記事のアーティストも違うときは、確かとはしない
+  const r2 = await LK.lookup({ title: 'Blue Sky', artist: 'べつのバンド' }, fakeIO({ itunes: [], 'en.wikipedia.org': EN, 'ja.wikipedia.org': JA2, mb: [] }));
+  assert.ok(r2.conf <= 1);
 });

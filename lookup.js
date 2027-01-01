@@ -154,6 +154,9 @@
     for (const p of parts) {
       const n = cleanName(p);
       if (!n) continue;
+      // 「桜井和寿・寺岡呼人」：漢字・ひらがなの名前を「・」でつないだものは、2 人（「ジョン・レノン」のようなカタカナの名前は、分けない）
+      const jp = n.split(/[・･]/).map(cleanName);
+      if (jp.length > 1 && jp.every(x => x && /[\u3400-\u9fff\u3041-\u3096]/.test(x))) { for (const x of jp) out.push(x); continue; }
       if (/^(jr|sr|ii|iii)\.?$/i.test(n) && out.length) out[out.length - 1] += ', ' + n; else out.push(n);
     }
     return out;
@@ -274,9 +277,16 @@
       if (idx == null) continue;
       const g = (k, role) => namesOf(n[k] || '', role);
       const ly = g('lyrics' + idx, 'lyricist'), co = g('music' + idx, 'composer'), w = g('writer' + idx, 'lyricist'), w2 = g('writer' + idx, 'composer');
+      // 「全作詞: ○○」が、決まった欄（all_lyrics）でなく、見出しなどの欄に文字で書いてあることがある
+      const head = { lyricist: [], composer: [] };
+      for (const k in n) {
+        if (/^(title|length|note|extra|lyrics|music|writer|arranger)\d+$|^all_/.test(k) || !/全(?:曲|作詞|作曲)/.test(n[k])) continue;
+        const h = parseLabeled(plainText(n[k]).replace(/全曲\s*/g, '').replace(/全(?=作|編)/g, ''));
+        head.lyricist = head.lyricist.concat(h.lyricist); head.composer = head.composer.concat(h.composer);
+      }
       const c = {
-        lyricist: ly.length ? ly : w.length ? w : uniq(g('all_lyrics', 'lyricist').concat(g('all_writing', 'lyricist'))),
-        composer: co.length ? co : w2.length ? w2 : uniq(g('all_music', 'composer').concat(g('all_writing', 'composer'))),
+        lyricist: ly.length ? ly : w.length ? w : uniq(g('all_lyrics', 'lyricist').concat(g('all_writing', 'lyricist'), head.lyricist)),
+        composer: co.length ? co : w2.length ? w2 : uniq(g('all_music', 'composer').concat(g('all_writing', 'composer'), head.composer)),
       };
       if (!none(c)) return Object.assign(c, { how: 'tracklist' });
     }
@@ -299,8 +309,11 @@
         block += '\n' + plainText(lines[j]);
       }
       const c = parseLabeled(block);
-      if (!none(c)) found = Object.assign(c, { how: 'list' });
-      else if (!none(all)) found = Object.assign({}, all, { how: 'all' });
+      if (!none(c)) {
+        // その曲に片方しか書いていないとき（「作曲：○○」だけ）、もう片方は「全作詞：○○」から
+        if (all) { if (!c.lyricist.length) c.lyricist = all.lyricist; if (!c.composer.length) c.composer = all.composer; }
+        found = Object.assign(c, { how: 'list' });
+      } else if (!none(all)) found = Object.assign({}, all, { how: 'all' });
     }
     if (found) return found;
     // 3) 表（見出しに「作詞」「作曲」の列がある）
@@ -358,7 +371,8 @@
     // 洋楽は記事名が邦題のことがある：書き出しに原題があれば、合っているとみる（弱め）
     if (!ts && q.titles.some(t => key(t).length >= 3 && key(info.lead.slice(0, 400)).includes(key(t)))) ts = 1;
     let as = 0;
-    if (q.artists.length) as = artistHit(info.artist, q.artists) || artistHit(parenOf(p.title), q.artists) ? 2 : textHasArtist(info.lead, q.artists) ? 1 : -1;
+    // 入れたアーティストが、その曲を作った人（作詞・作曲）のときも、同じ曲とみる（作った人が自分でも歌っている曲）
+    if (q.artists.length) as = artistHit(info.artist, q.artists) || artistHit(parenOf(p.title), q.artists) || info.lyricist.concat(info.composer).some(n => artistHit(n, q.artists)) ? 2 : textHasArtist(info.lead, q.artists) ? 1 : -1;
     // 確からしさ：3＝曲名もアーティストも合う、2＝曲名は合うがアーティストは書き出しにあるだけ（または入れていない）、1＝同じ名前の別の曲かもしれない
     let conf = 0;
     if (ts >= 2) conf = as === 2 ? 3 : as === -1 ? 1 : 2;
@@ -367,16 +381,19 @@
   }
   async function wikipedia(lang, q, io) {
     const api = 'https://' + lang + '.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&action=query&prop=revisions' + (lang === 'en' ? '%7Clanglinks&lllang=ja&lllimit=max' : '') + '&rvprop=content&rvslots=main&redirects=1';
-    const artist = q.artists[0] || '', album = q.album || '';
+    // アーティストの書き方が 2 つ以上あるとき（スピッツ・spitz）は、その言語に合うものを先に使う
+    const JP = /[\u3040-\u30ff\u3400-\u9fff]/, fits = a => JP.test(a) === (lang === 'ja');
+    const arts = q.artists.filter(fits).concat(q.artists.filter(a => !fits(a))), artist = arts[0] || '', album = q.album || '';
     const probes = uniq(q.titles.flatMap(t => lang === 'ja'
-      ? [t, t + ' (曲)', t + ' (楽曲)'].concat(q.artists.slice(0, 2).map(a => t + ' (' + a + 'の曲)'))
-      : [t, t + ' (song)'].concat(q.artists.slice(0, 2).map(a => t + ' (' + a + ' song)'))));
+      ? [t, t + ' (曲)', t + ' (楽曲)'].concat(arts.slice(0, 2).map(a => t + ' (' + a + 'の曲)'))
+      : [t, t + ' (song)'].concat(arts.slice(0, 2).map(a => t + ' (' + a + ' song)'))));
     const albumProbes = album ? uniq(lang === 'ja' ? [album, album + ' (アルバム)'].concat(artist ? [album + ' (' + artist + 'のアルバム)'] : []) : [album, album + ' (album)'].concat(artist ? [album + ' (' + artist + ' album)'] : [])) : [];
     const res = await Promise.all([
       io.getJSON(api + '&rvsection=0&generator=search&gsrnamespace=0&gsrlimit=8&gsrsearch=' + enc((q.titles[0] + ' ' + artist).trim())),
       io.getJSON(api + '&rvsection=0&titles=' + enc(probes.concat(albumProbes).slice(0, 20).join('|'))),
     ].map(p => p.catch(e => e)));
     if (res.every(r => r instanceof Error)) throw res[0];
+    const partial = res.find(r => r instanceof Error); // 片方だけ断られた：見つからなかったときは、つながらなかったと知らせる
     const direct = res[1] instanceof Error ? new Set() : landed(res[1], probes), seen = new Set(), cands = [];
     for (const r of res) if (!(r instanceof Error)) for (const p of pagesOf(r)) {
       if (seen.has(p.title) || !p.text) continue;
@@ -428,7 +445,9 @@
         }
       } catch (e) { if (io.log) io.log(e); }
     }
-    return out && (out.lyricist.length || out.composer.length || out.year) ? out : null;
+    if (out && (out.lyricist.length || out.composer.length || out.year)) return out;
+    if (partial) throw partial;
+    return null;
   }
   /** 記事の名前が分かっているとき（英語版の記事から、対応する日本語版の記事へ） */
   async function wikiPage(lang, page, q, io) {
@@ -437,7 +456,7 @@
     if (!p || !p.text) return null;
     const info = pageInfo(p.text, q.titles);
     if (info.type !== 'song') return null;
-    const out = { src: 'wiki-' + lang, label: 'ウィキペディア「' + p.title + '」', page: p.title, conf: 2, lyricist: info.lyricist, composer: info.composer, year: info.year, via: 'song', jaTitle: '' };
+    const out = { src: 'wiki-' + lang, label: 'ウィキペディア「' + p.title + '」', page: p.title, conf: 2, artistOk: artistHit(info.artist, q.artists) || artistHit(parenOf(p.title), q.artists), lyricist: info.lyricist, composer: info.composer, year: info.year, via: 'song', jaTitle: '' };
     if (!out.lyricist.length || !out.composer.length) {
       const c = trackCredits(p.text, q.titles.concat(info.name ? [info.name] : [], [baseTitle(p.title)])) || firstCredits(p.text);
       if (c) { if (!out.lyricist.length) out.lyricist = c.lyricist; if (!out.composer.length) out.composer = c.composer; }
@@ -449,14 +468,30 @@
   async function musicbrainz(q, io) {
     const api = 'https://musicbrainz.org/ws/2/', quote = s => '"' + String(s).replace(/[\\"]/g, ' ') + '"';
     const names = r => (r['artist-credit'] || []).flatMap(c => [c.name, c.artist && c.artist.name, c.artist && c.artist['sort-name']].concat(((c.artist && c.artist.aliases) || []).map(a => a.name))).filter(Boolean);
-    const search = async withArtist => {
+    const yearOf = r => minYear(r['first-release-date'] || '');
+    let more = false; // 録音が多くて、検索結果が途中までしか返っていない
+    const search = async (withArtist, before) => {
       const tq = '(' + q.titles.slice(0, 2).map(t => 'recording:' + quote(t)).join(' OR ') + ')';
       const aq = withArtist && q.artists.length ? ' AND (' + q.artists.slice(0, 3).map(a => 'artist:' + quote(a) + ' OR artistname:' + quote(a)).join(' OR ') + ')' : '';
-      const rs = await io.getJSON(api + 'recording?fmt=json&limit=' + (aq ? 25 : 40) + '&query=' + enc(tq + aq));
+      const dq = before ? ' AND firstreleasedate:[1800 TO ' + (before - 1) + ']' : '';
+      const rs = await io.getJSON(api + 'recording?fmt=json&limit=' + (aq ? 25 : 40) + '&query=' + enc(tq + aq + dq));
+      more = (rs.count || 0) > (rs.recordings || []).length;
       return (rs.recordings || []).filter(r => (r.score == null || r.score >= 50) && titleLevel(r.title, q.titles) >= 2);
     };
+    const mine = r => artistHit(names(r).join(' / '), q.artists) || names(r).some(n => artistHit(n, q.artists));
     let recs = await search(true), conf = q.artists.length ? 3 : 1;
-    if (q.artists.length) recs = recs.filter(r => artistHit(names(r).join(' / '), q.artists) || names(r).some(n => artistHit(n, q.artists)));
+    if (q.artists.length) recs = recs.filter(mine);
+    // 録音の多い曲（ライブ盤・再発が何百もある曲）は、はじめの録音が検索結果に入っていないことがある：もっと早い年のものを探す（2 回まで）
+    for (let n = 0; n < 2 && more && q.artists.length && recs.length; n++) {
+      const y = recs.map(yearOf).filter(Boolean).sort()[0];
+      if (!y) break;
+      try {
+        if (io.sleep) await io.sleep(1100);
+        const older = (await search(true, +y)).filter(mine);
+        if (!older.length) break;
+        recs = recs.concat(older);
+      } catch (e) { if (io.log) io.log(e); break; }
+    }
     if (!recs.length && q.artists.length) {
       // アーティストの書き方が登録と違う（英字とカタカナなど）：曲名だけで探して、アーティストの合うものを選ぶ
       if (io.sleep) await io.sleep(1100);
@@ -469,7 +504,6 @@
       const top = names(recs[0]);
       recs = recs.filter(r => names(r).some(n => artistHit(n, top)));
     }
-    const yearOf = r => minYear(r['first-release-date'] || '');
     const order = recs.slice().sort((a, b) => titleLevel(b.title, q.titles) - titleLevel(a.title, q.titles) || (yearOf(a) || '9999').localeCompare(yearOf(b) || '9999'));
     const out = { src: 'musicbrainz', label: 'MusicBrainz', page: order[0].title, conf, lyricist: [], composer: [], year: order.map(yearOf).filter(Boolean).sort()[0] || '', via: 'song', artist: (names(order[0])[0] || '') };
     const add = (k, n) => { if (n && !out[k].some(x => key(x) === key(n))) out[k].push(n); };
@@ -567,10 +601,14 @@
       run('MusicBrainz', musicbrainz(q, io)),
     ]);
     // 英語版で確かに見つかった洋楽は、対応する日本語版の記事（邦題）も、同じ曲として読む
-    if (we && we.conf >= 2 && we.jaTitle && (!wj || wj.conf < we.conf)) {
-      if (wj && wj.page === we.jaTitle) wj.conf = we.conf;
+    // （カタカナで入れたアーティストは、英語版の記事とは合わないが、日本語版の記事と合えば、同じ曲と分かる）
+    if (we && we.jaTitle && (!wj || wj.conf < 3)) {
+      if (wj && wj.page === we.jaTitle) { const c = Math.max(wj.conf, we.conf); wj.conf = we.conf = c; }
       else {
-        try { const x = await wikiPage('ja', we.jaTitle, q, io); if (x) { x.conf = we.conf; wj = x; } } catch (e) { if (io.log) io.log(e); }
+        try {
+          const x = await wikiPage('ja', we.jaTitle, q, io);
+          if (x && (x.artistOk || we.conf >= 2)) { if (x.artistOk) we.conf = 3; x.conf = we.conf; if (!wj || wj.conf <= x.conf) wj = x; }
+        } catch (e) { if (io.log) io.log(e); }
       }
     }
     const srcs = [wj, we, mb].filter(Boolean).sort((a, b) => b.conf - a.conf);
