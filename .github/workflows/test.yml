@@ -1,4 +1,4 @@
-name: 譜割りエンジンのテスト
+name: 譜割りエンジンと「ネットで調べる」のテスト
 
 on:
   push:
@@ -18,3 +18,5 @@ jobs:
           node-version: 22
       - name: 譜割りのテスト（合成した音源を使う）
         run: node --test test/score.test.js
+      - name: 「ネットで調べる」のテスト（通信はしない。見本の記事と検索結果を使う）
+        run: node --test test/lookup.test.js
