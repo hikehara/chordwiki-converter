@@ -245,3 +245,14 @@ test('調べる：カタカナで入れたアーティストは、英語版か�
   const r2 = await LK.lookup({ title: 'Blue Sky', artist: 'べつのバンド' }, fakeIO({ itunes: [], 'en.wikipedia.org': EN, 'ja.wikipedia.org': JA2, mb: [] }));
   assert.ok(r2.conf <= 1);
 });
+
+test('調べる：頭の表に役割なしで 2 人並んでいるときは、収録曲の欄で、誰が作詞で誰が作曲かを確かめる', async () => {
+  const PAGE = `{{Infobox Single\n| Name = ゆうぐれ\n| Artist = [[青い鳥]]\n| Released = 1999年\n| Writer = [[青井そら]]<br />[[山田うみ]]\n}}\n「'''ゆうぐれ'''」は、青い鳥のシングル。\n== 収録曲 ==\n# '''ゆうぐれ'''\n#: 作詞：青井そら / 作曲：山田うみ / 編曲：青い鳥\n`;
+  const io = fakeIO({ itunes: [], 'ja.wikipedia.org': [{ title: 'ゆうぐれ (青い鳥の曲)', text: PAGE }], mb: [] });
+  const r = await LK.lookup({ title: 'ゆうぐれ', artist: '青い鳥' }, io);
+  assert.deepStrictEqual([r.lyricist, r.composer, r.year], ['青井そら', '山田うみ', '1999']);
+  // 収録曲の欄に書いていなければ、表のとおり（2 人の共作）
+  const io2 = fakeIO({ itunes: [], 'ja.wikipedia.org': [{ title: 'ゆうぐれ (青い鳥の曲)', text: PAGE.split('== 収録曲')[0] }], mb: [] });
+  const r2 = await LK.lookup({ title: 'ゆうぐれ', artist: '青い鳥' }, io2);
+  assert.deepStrictEqual([r2.lyricist, r2.composer], ['青井そら、山田うみ', '青井そら、山田うみ']);
+});

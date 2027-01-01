@@ -27,6 +27,7 @@
   const yearsIn = s => { const out = [], re = /(^|\D)((?:18|19|20)\d{2})(?!\d)/g; let m; while ((m = re.exec(String(s || '')))) out.push(+m[2]); return out; };
   const minYear = s => { const y = yearsIn(s); return y.length ? String(Math.min.apply(null, y)) : ''; };
   const uniq = a => a.filter((x, i) => x && a.findIndex(y => key(y) === key(x)) === i);
+  const sameNames = (a, b) => { const x = (a || []).map(key).sort().join('|'), y = (b || []).map(key).sort().join('|'); return x === y; };
 
   // ---------- 曲名の飾りを外す
   const DECO = /re-?master|remix|\bmix\b|\bver(?:sion|\.)?(?![a-z])|\blive\b|\bedit\b|\bmono\b|\bstereo\b|deluxe|bonus|instrumental|karaoke|off\s*vocal|backing\s*track|acoustic|unplugged|\balbum\b|\bsingle\b|\bradio\b|tv\s*size|\bshort\b|\bfull\b|\boriginal\b|official|music\s*video|lyric|\bmv\b|\bpv\b|\baudio\b|\bhd\b|\b4k\b|\bfeat\b|\bft\b|featuring|\bwith\b|\bfrom\b|first\s*take|\bcover\b|カラオケ|インスト|ライブ|ライヴ|バージョン|ヴァージョン|リマスター|リミックス|弾き語り|アコースティック|ミュージック・?ビデオ|歌詞|主題歌|テーマ|挿入歌|オープニング|エンディング|収録|公式|フル|ショート|音源|カバー|歌ってみた|^\s*(?:19|20)\d{2}\s*$/i;
@@ -248,6 +249,8 @@
     info.lyricist = uniq(namesOf(getArg(a, F.lyricist), 'lyricist').concat(namesOf(w, 'lyricist')));
     info.composer = uniq(namesOf(getArg(a, F.composer), 'composer').concat(namesOf(w, 'composer')));
     info.year = minYear(plainText(getArg(a, F.released)));
+    // 「Writer = A<br>B」のように、役割を書かずに 2 人以上並べてある：「作詞 A・作曲 B」なのか、2 人の共作なのかが、表からは分からない
+    info.unclear = info.lyricist.length >= 2 && sameNames(info.lyricist, info.composer);
     return info;
   };
 
@@ -409,11 +412,13 @@
     let out = null;
     if (best) {
       out = { src: 'wiki-' + lang, label: label(best.p.title), page: best.p.title, conf: best.conf, lyricist: best.info.lyricist, composer: best.info.composer, year: best.info.year, via: 'song', jaTitle: best.p.ja || '' };
-      if (!out.lyricist.length || !out.composer.length) {
-        // 頭の表に作詞・作曲がない記事（シングルの記事に多い）：本文の収録曲の欄を読む
+      const unclear = lang === 'ja' && best.info.unclear;
+      if (!out.lyricist.length || !out.composer.length || unclear) {
+        // 頭の表に作詞・作曲がない記事（シングルの記事に多い）や、誰が作詞で誰が作曲かが表から分からない記事：本文の収録曲の欄を読む
         try {
-          const text = ((await full([best.p.title]))[0] || {}).text || '', c = trackCredits(text, q.titles) || firstCredits(text);
-          if (c) { if (!out.lyricist.length) out.lyricist = c.lyricist; if (!out.composer.length) out.composer = c.composer; }
+          const text = ((await full([best.p.title]))[0] || {}).text || '', tc = trackCredits(text, q.titles), c = tc || firstCredits(text);
+          if (unclear && tc && tc.lyricist.length && tc.composer.length) { out.lyricist = tc.lyricist; out.composer = tc.composer; }
+          else if (c) { if (!out.lyricist.length) out.lyricist = c.lyricist; if (!out.composer.length) out.composer = c.composer; }
         } catch (e) { if (io.log) io.log(e); }
       }
     }
@@ -457,9 +462,10 @@
     const info = pageInfo(p.text, q.titles);
     if (info.type !== 'song') return null;
     const out = { src: 'wiki-' + lang, label: 'ウィキペディア「' + p.title + '」', page: p.title, conf: 2, artistOk: artistHit(info.artist, q.artists) || artistHit(parenOf(p.title), q.artists), lyricist: info.lyricist, composer: info.composer, year: info.year, via: 'song', jaTitle: '' };
-    if (!out.lyricist.length || !out.composer.length) {
-      const c = trackCredits(p.text, q.titles.concat(info.name ? [info.name] : [], [baseTitle(p.title)])) || firstCredits(p.text);
-      if (c) { if (!out.lyricist.length) out.lyricist = c.lyricist; if (!out.composer.length) out.composer = c.composer; }
+    if (!out.lyricist.length || !out.composer.length || info.unclear) {
+      const tc = trackCredits(p.text, q.titles.concat(info.name ? [info.name] : [], [baseTitle(p.title)])), c = tc || firstCredits(p.text);
+      if (info.unclear && tc && tc.lyricist.length && tc.composer.length) { out.lyricist = tc.lyricist; out.composer = tc.composer; }
+      else if (c) { if (!out.lyricist.length) out.lyricist = c.lyricist; if (!out.composer.length) out.composer = c.composer; }
     }
     return out.lyricist.length || out.composer.length || out.year ? out : null;
   }
@@ -561,7 +567,6 @@
 
   // ---------- まとめ
   const join = a => (a || []).join('、');
-  const sameNames = (a, b) => { const x = (a || []).map(key).sort().join('|'), y = (b || []).map(key).sort().join('|'); return x === y; };
   /**
    * 曲の情報を調べる。
    *   input：{ title, artist }　io：{ getJSON(url, ms) → JSON, sleep(ms)（あれば）, log（あれば） }
